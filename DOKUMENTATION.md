@@ -84,8 +84,11 @@ Beispiel:
 {
   "OutputHotkey": "Ctrl+Alt+A",
   "InputHotkey": "Ctrl+Alt+M",
+  "MuteInputHotkey": "",
   "ShowTray": true,
   "ShowBalloonTip": false,
+  "UnmuteOnSwitch": true,
+  "SwitchCommunicationsRole": true,
   "NotificationDurationMs": 1800,
   "NotificationPosition": "BottomRight",
   "ExcludedOutputDeviceNamePatterns": [],
@@ -97,8 +100,11 @@ Beispiel:
 
 - OutputHotkey: Hotkey fuer Ausgabegeraet-Wechsel
 - InputHotkey: Hotkey fuer Mikrofon-Wechsel
+- MuteInputHotkey: Optionaler Hotkey zum Stummschalten/Aktivieren des Standard-Mikrofons (leer = deaktiviert)
 - ShowTray: Tray-Symbol ein/aus
 - ShowBalloonTip: Zusaetzliche Windows-Tray-Balloon-Benachrichtigung ein/aus (Standard: `false`, um doppelte Meldungen neben dem Overlay zu vermeiden)
+- UnmuteOnSwitch: Ausgabegeraet nach dem Wechsel automatisch entstummen (Standard: `true`)
+- SwitchCommunicationsRole: Auch die Windows-Kommunikationsrolle (`eCommunications`) mit umschalten (Standard: `true`)
 - NotificationDurationMs: Sichtdauer des Overlays in Millisekunden (Minimum 500)
 - NotificationPosition: BottomRight, BottomLeft, TopRight oder TopLeft
 - ExcludedOutputDeviceNamePatterns: Wildcard-Muster fuer auszuschliessende Ausgabegeraete (`*` fuer beliebig viele Zeichen, `?` fuer genau ein Zeichen)

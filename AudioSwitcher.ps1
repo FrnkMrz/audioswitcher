@@ -2,6 +2,7 @@ param(
     [string]$Hotkey,
     [string]$OutputHotkey,
     [string]$InputHotkey,
+    [string]$MuteInputHotkey,
     [switch]$ListDevices,
     [switch]$NoTray
 )
@@ -58,8 +59,11 @@ function Get-AudioSwitcherConfig {
     $defaults = [pscustomobject]@{
         OutputHotkey = "Ctrl+Alt+A"
         InputHotkey = "Ctrl+Alt+M"
+        MuteInputHotkey = ""
         ShowTray = $true
         ShowBalloonTip = $false
+        UnmuteOnSwitch = $true
+        SwitchCommunicationsRole = $true
         NotificationDurationMs = 1800
         NotificationPosition = "BottomRight"
         ExcludedOutputDeviceNamePatterns = @()
@@ -176,6 +180,14 @@ function Assert-AudioSwitcherConfig {
 
     if (($outputParts.Modifiers -eq $inputParts.Modifiers) -and ($outputParts.Key -eq $inputParts.Key)) {
         throw "OutputHotkey und InputHotkey duerfen nicht identisch sein. Bitte waehlen Sie zwei unterschiedliche Kombinationen."
+    }
+
+    if (-not [string]::IsNullOrWhiteSpace($script:config.MuteInputHotkey)) {
+        $muteParts = ConvertTo-HotkeyParts -HotkeyText $script:config.MuteInputHotkey
+        if ((($muteParts.Modifiers -eq $outputParts.Modifiers) -and ($muteParts.Key -eq $outputParts.Key)) -or
+            (($muteParts.Modifiers -eq $inputParts.Modifiers) -and ($muteParts.Key -eq $inputParts.Key))) {
+            throw "MuteInputHotkey darf nicht mit OutputHotkey oder InputHotkey identisch sein. Bitte waehlen Sie eine andere Kombination."
+        }
     }
 }
 
@@ -357,6 +369,18 @@ function Show-SwitchNotification {
     elseif ($Message -match '^Audioausgabe:\s*(.+)$') {
         $displayMessage = $Matches[1]
     }
+    elseif ($Message -match '^Mikrofon-Status:\s*(.+)$') {
+        $title = "Mikrofon-Status"
+        $displayMessage = $Matches[1]
+    }
+    elseif ($Message -match '^Mikrofon-Stummschaltung fehlgeschlagen:\s*(.+)$') {
+        $title = "Mikrofon-Stummschaltung fehlgeschlagen"
+        $displayMessage = $Matches[1]
+    }
+    elseif ($Message -match '^Konfiguration:\s*(.+)$') {
+        $title = "Konfiguration"
+        $displayMessage = $Matches[1]
+    }
     elseif ($Message -match '^Mikrofon-Wechsel fehlgeschlagen:\s*(.+)$') {
         $title = "Mikrofon-Wechsel fehlgeschlagen"
         $displayMessage = $Matches[1]
@@ -490,11 +514,42 @@ function Invoke-AudioSwitcherSwitch {
     param([PortableAudioSwitcher.AudioDeviceKind]$DeviceKind)
 
     try {
-        if ($DeviceKind -eq [PortableAudioSwitcher.AudioDeviceKind]::Input) {
+        if ($DeviceKind -eq [PortableAudioSwitcher.AudioDeviceKind]::InputMuteToggle) {
+            Publish-SwitchMessage -Message ([PortableAudioSwitcher.AudioSwitcher]::ToggleInputMute())
+        }
+        elseif ($DeviceKind -eq [PortableAudioSwitcher.AudioDeviceKind]::Input) {
             Publish-SwitchMessage -Message ([PortableAudioSwitcher.AudioSwitcher]::SwitchInputToNext([PortableAudioSwitcher.AudioSwitcherSettings]::ExcludedInputDeviceNamePatterns))
         }
         else {
             Publish-SwitchMessage -Message ([PortableAudioSwitcher.AudioSwitcher]::SwitchOutputToNext([PortableAudioSwitcher.AudioSwitcherSettings]::ExcludedOutputDeviceNamePatterns))
+        }
+    }
+    catch {
+        $prefix = if ($DeviceKind -eq [PortableAudioSwitcher.AudioDeviceKind]::InputMuteToggle) {
+            "Mikrofon-Stummschaltung fehlgeschlagen: "
+        }
+        elseif ($DeviceKind -eq [PortableAudioSwitcher.AudioDeviceKind]::Input) {
+            "Mikrofon-Wechsel fehlgeschlagen: "
+        }
+        else {
+            "Audioausgabe-Wechsel fehlgeschlagen: "
+        }
+        Publish-SwitchMessage -Message ($prefix + $_.Exception.Message)
+    }
+}
+
+function Invoke-AudioSwitcherSelectDevice {
+    param(
+        [PortableAudioSwitcher.AudioDeviceKind]$DeviceKind,
+        [string]$DeviceId
+    )
+
+    try {
+        if ($DeviceKind -eq [PortableAudioSwitcher.AudioDeviceKind]::Input) {
+            Publish-SwitchMessage -Message ([PortableAudioSwitcher.AudioSwitcher]::SelectInputDevice($DeviceId))
+        }
+        else {
+            Publish-SwitchMessage -Message ([PortableAudioSwitcher.AudioSwitcher]::SelectOutputDevice($DeviceId))
         }
     }
     catch {
@@ -531,20 +586,232 @@ function New-AudioSwitcherHotkeyWindow {
     }
 }
 
+function Apply-AudioSwitcherNativeSettings {
+    $excludedOutputPatterns = @($script:config.ExcludedOutputDeviceNamePatterns)
+    if ($excludedOutputPatterns.Count -eq 0 -and $script:config.ExcludedDeviceNamePatterns) {
+        $excludedOutputPatterns = @($script:config.ExcludedDeviceNamePatterns)
+    }
+
+    [PortableAudioSwitcher.AudioSwitcherSettings]::ExcludedOutputDeviceNamePatterns = $excludedOutputPatterns
+    [PortableAudioSwitcher.AudioSwitcherSettings]::ExcludedInputDeviceNamePatterns = @($script:config.ExcludedInputDeviceNamePatterns)
+    [PortableAudioSwitcher.AudioSwitcherSettings]::UnmuteOnSwitch = [bool]$script:config.UnmuteOnSwitch
+    [PortableAudioSwitcher.AudioSwitcherSettings]::SwitchCommunicationsRole = [bool]$script:config.SwitchCommunicationsRole
+}
+
+function Update-TrayMenuLabels {
+    $outKey = $script:config.OutputHotkey
+    $inKey = $script:config.InputHotkey
+    $muteKey = $script:config.MuteInputHotkey
+
+    if ($script:tray) {
+        $tooltipSummary = if ([string]::IsNullOrWhiteSpace($muteKey)) {
+            "Audio Switcher ($outKey / $inKey)"
+        }
+        else {
+            "Audio Switcher ($outKey / $inKey / $muteKey)"
+        }
+        $script:tray.Text = Format-TrayTooltipText -Text $tooltipSummary
+    }
+
+    if ($script:menuHotkeys) {
+        $script:menuHotkeys.Text = if ([string]::IsNullOrWhiteSpace($muteKey)) {
+            "$outKey  |  $inKey"
+        }
+        else {
+            "$outKey  |  $inKey  |  $muteKey"
+        }
+    }
+
+    if ($script:switchOutputItem) {
+        $script:switchOutputItem.Text = "Ausgabe wechseln    $outKey"
+    }
+
+    if ($script:switchInputItem) {
+        $script:switchInputItem.Text = "Mikrofon wechseln    $inKey"
+    }
+
+    if ($script:muteInputItem) {
+        $script:muteInputItem.Text = if ([string]::IsNullOrWhiteSpace($muteKey)) {
+            "Mikrofon stummschalten"
+        }
+        else {
+            "Mikrofon stummschalten    $muteKey"
+        }
+    }
+}
+
+function Update-TrayDeviceSubMenu {
+    param(
+        [System.Windows.Forms.ToolStripMenuItem]$ParentItem,
+        [PortableAudioSwitcher.AudioDeviceKind]$DeviceKind
+    )
+
+    foreach ($existingItem in @($ParentItem.DropDownItems)) {
+        $ParentItem.DropDownItems.Remove($existingItem)
+        $existingItem.Dispose()
+    }
+
+    $bgColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+    $fgColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+    $mutedColor = [System.Drawing.Color]::FromArgb(162, 186, 198)
+
+    try {
+        $devices = if ($DeviceKind -eq [PortableAudioSwitcher.AudioDeviceKind]::Input) {
+            @([PortableAudioSwitcher.AudioSwitcher]::GetInputDevices([PortableAudioSwitcher.AudioSwitcherSettings]::ExcludedInputDeviceNamePatterns))
+        }
+        else {
+            @([PortableAudioSwitcher.AudioSwitcher]::GetOutputDevices([PortableAudioSwitcher.AudioSwitcherSettings]::ExcludedOutputDeviceNamePatterns))
+        }
+    }
+    catch {
+        $errorItem = [System.Windows.Forms.ToolStripMenuItem]::new("Geraete konnten nicht geladen werden")
+        $errorItem.Enabled = $false
+        $errorItem.BackColor = $bgColor
+        $errorItem.ForeColor = $mutedColor
+        [void]$ParentItem.DropDownItems.Add($errorItem)
+        return
+    }
+
+    if ($devices.Count -eq 0) {
+        $emptyItem = [System.Windows.Forms.ToolStripMenuItem]::new("Keine aktiven Geraete gefunden")
+        $emptyItem.Enabled = $false
+        $emptyItem.BackColor = $bgColor
+        $emptyItem.ForeColor = $mutedColor
+        [void]$ParentItem.DropDownItems.Add($emptyItem)
+        return
+    }
+
+    foreach ($device in $devices) {
+        $item = [System.Windows.Forms.ToolStripMenuItem]::new($device.Name)
+        $item.Checked = [bool]$device.IsDefault
+        $item.BackColor = $bgColor
+        $item.ForeColor = $fgColor
+        $item.Padding = [System.Windows.Forms.Padding]::new(8, 4, 14, 4)
+        $item.Tag = [pscustomobject]@{
+            DeviceId = $device.Id
+            DeviceKind = $DeviceKind
+        }
+        $item.add_Click({
+            param($sender, $eventArgs)
+            if ($sender -and $sender.Tag) {
+                Invoke-AudioSwitcherSelectDevice -DeviceKind $sender.Tag.DeviceKind -DeviceId $sender.Tag.DeviceId
+            }
+        })
+        [void]$ParentItem.DropDownItems.Add($item)
+    }
+}
+
+function Invoke-AudioSwitcherReloadConfig {
+    $previousConfig = $script:config
+    try {
+        $newConfig = Get-AudioSwitcherConfig
+        if ($script:cliOutputHotkey) {
+            $newConfig.OutputHotkey = $script:cliOutputHotkey
+        }
+        if ($script:cliInputHotkey) {
+            $newConfig.InputHotkey = $script:cliInputHotkey
+        }
+        if ($script:cliMuteInputHotkey) {
+            $newConfig.MuteInputHotkey = $script:cliMuteInputHotkey
+        }
+        if ($NoTray) {
+            $newConfig.ShowTray = $false
+        }
+
+        $script:config = $newConfig
+        Assert-AudioSwitcherConfig
+
+        if ($script:outputWindow) {
+            $script:outputWindow.Dispose()
+            $script:outputWindow = $null
+        }
+        if ($script:inputWindow) {
+            $script:inputWindow.Dispose()
+            $script:inputWindow = $null
+        }
+        if ($script:muteInputWindow) {
+            $script:muteInputWindow.Dispose()
+            $script:muteInputWindow = $null
+        }
+
+        $script:outputWindow = New-AudioSwitcherHotkeyWindow -Label "Audioausgabe" -HotkeyText $script:config.OutputHotkey -Id 41011 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
+        $script:outputWindow.add_Switched($script:switchHandler)
+
+        $script:inputWindow = New-AudioSwitcherHotkeyWindow -Label "Mikrofon" -HotkeyText $script:config.InputHotkey -Id 41012 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Input)
+        $script:inputWindow.add_Switched($script:switchHandler)
+
+        if (-not [string]::IsNullOrWhiteSpace($script:config.MuteInputHotkey)) {
+            $script:muteInputWindow = New-AudioSwitcherHotkeyWindow -Label "Mikrofon-Mute" -HotkeyText $script:config.MuteInputHotkey -Id 41013 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::InputMuteToggle)
+            $script:muteInputWindow.add_Switched($script:switchHandler)
+        }
+
+        Apply-AudioSwitcherNativeSettings
+        Update-TrayMenuLabels
+        Publish-SwitchMessage -Message "Konfiguration: Neu geladen"
+    }
+    catch {
+        $reloadError = $_.Exception.Message
+        $script:config = $previousConfig
+        Apply-AudioSwitcherNativeSettings
+
+        if (-not $script:outputWindow) {
+            try {
+                $script:outputWindow = New-AudioSwitcherHotkeyWindow -Label "Audioausgabe" -HotkeyText $script:config.OutputHotkey -Id 41011 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
+                $script:outputWindow.add_Switched($script:switchHandler)
+            }
+            catch {
+            }
+        }
+        if (-not $script:inputWindow) {
+            try {
+                $script:inputWindow = New-AudioSwitcherHotkeyWindow -Label "Mikrofon" -HotkeyText $script:config.InputHotkey -Id 41012 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Input)
+                $script:inputWindow.add_Switched($script:switchHandler)
+            }
+            catch {
+            }
+        }
+        if ((-not $script:muteInputWindow) -and (-not [string]::IsNullOrWhiteSpace($script:config.MuteInputHotkey))) {
+            try {
+                $script:muteInputWindow = New-AudioSwitcherHotkeyWindow -Label "Mikrofon-Mute" -HotkeyText $script:config.MuteInputHotkey -Id 41013 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::InputMuteToggle)
+                $script:muteInputWindow.add_Switched($script:switchHandler)
+            }
+            catch {
+            }
+        }
+
+        Update-TrayMenuLabels
+        Publish-SwitchMessage -Message ("Konfiguration: Fehler beim Laden - " + $reloadError)
+    }
+}
+
 $script:notificationForm = $null
 $script:notificationTimer = $null
 $script:notificationTitleFont = $null
 $script:notificationMessageFont = $null
+$script:outputWindow = $null
+$script:inputWindow = $null
+$script:muteInputWindow = $null
+$script:menuHotkeys = $null
+$script:switchOutputItem = $null
+$script:switchInputItem = $null
+$script:muteInputItem = $null
 
 $script:config = Get-AudioSwitcherConfig
 if ($Hotkey -and -not $OutputHotkey) {
     $OutputHotkey = $Hotkey
 }
+$script:cliOutputHotkey = $OutputHotkey
+$script:cliInputHotkey = $InputHotkey
+$script:cliMuteInputHotkey = $MuteInputHotkey
+
 if ($OutputHotkey) {
     $script:config.OutputHotkey = $OutputHotkey
 }
 if ($InputHotkey) {
     $script:config.InputHotkey = $InputHotkey
+}
+if ($MuteInputHotkey) {
+    $script:config.MuteInputHotkey = $MuteInputHotkey
 }
 if ($NoTray) {
     $script:config.ShowTray = $false
@@ -554,14 +821,9 @@ Assert-AudioSwitcherConfig
 
 $OutputHotkey = $script:config.OutputHotkey
 $InputHotkey = $script:config.InputHotkey
+$MuteInputHotkey = $script:config.MuteInputHotkey
 
-$excludedOutputPatterns = @($script:config.ExcludedOutputDeviceNamePatterns)
-if ($excludedOutputPatterns.Count -eq 0 -and $script:config.ExcludedDeviceNamePatterns) {
-    $excludedOutputPatterns = @($script:config.ExcludedDeviceNamePatterns)
-}
-
-[PortableAudioSwitcher.AudioSwitcherSettings]::ExcludedOutputDeviceNamePatterns = $excludedOutputPatterns
-[PortableAudioSwitcher.AudioSwitcherSettings]::ExcludedInputDeviceNamePatterns = @($script:config.ExcludedInputDeviceNamePatterns)
+Apply-AudioSwitcherNativeSettings
 
 if ($ListDevices) {
     Write-AudioSwitcherDeviceList
@@ -576,8 +838,6 @@ if (-not $createdNewInstance) {
     return
 }
 
-$outputWindow = $null
-$inputWindow = $null
 $tray = $null
 $trayIcon = $null
 $menu = $null
@@ -585,9 +845,22 @@ $menuTitleFont = $null
 $menuHotkeysFont = $null
 $script:tray = $null
 
+$script:switchHandler = {
+    param($source, $switchEvent)
+    Publish-SwitchMessage -Message $switchEvent.Message
+}
+
 try {
-    $outputWindow = New-AudioSwitcherHotkeyWindow -Label "Audioausgabe" -HotkeyText $OutputHotkey -Id 41011 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
-    $inputWindow = New-AudioSwitcherHotkeyWindow -Label "Mikrofon" -HotkeyText $InputHotkey -Id 41012 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Input)
+    $script:outputWindow = New-AudioSwitcherHotkeyWindow -Label "Audioausgabe" -HotkeyText $OutputHotkey -Id 41011 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
+    $script:outputWindow.add_Switched($script:switchHandler)
+
+    $script:inputWindow = New-AudioSwitcherHotkeyWindow -Label "Mikrofon" -HotkeyText $InputHotkey -Id 41012 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Input)
+    $script:inputWindow.add_Switched($script:switchHandler)
+
+    if (-not [string]::IsNullOrWhiteSpace($MuteInputHotkey)) {
+        $script:muteInputWindow = New-AudioSwitcherHotkeyWindow -Label "Mikrofon-Mute" -HotkeyText $MuteInputHotkey -Id 41013 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::InputMuteToggle)
+        $script:muteInputWindow.add_Switched($script:switchHandler)
+    }
 
     if ($script:config.ShowTray) {
         $tray = [System.Windows.Forms.NotifyIcon]::new()
@@ -607,6 +880,13 @@ try {
         $tray.Text = Format-TrayTooltipText -Text "Audio Switcher ($OutputHotkey / $InputHotkey)"
         $tray.Visible = $true
         $script:tray = $tray
+
+        $tray.add_MouseClick({
+            param($sender, $eventArgs)
+            if ($eventArgs.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
+                Invoke-AudioSwitcherSwitch -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
+            }
+        })
 
         $menu = [System.Windows.Forms.ContextMenuStrip]::new()
         $menu.ShowImageMargin = $false
@@ -629,6 +909,7 @@ try {
         $menuHotkeys.ForeColor = [System.Drawing.Color]::FromArgb(162, 186, 198)
         $menuHotkeys.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
         $menuHotkeys.Padding = [System.Windows.Forms.Padding]::new(14, 0, 14, 8)
+        $script:menuHotkeys = $menuHotkeys
         [void]$menu.Items.Add($menuHotkeys)
         [void]$menu.Items.Add([System.Windows.Forms.ToolStripSeparator]::new())
 
@@ -639,6 +920,7 @@ try {
         $switchOutputItem.add_Click({
             Invoke-AudioSwitcherSwitch -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
         })
+        $script:switchOutputItem = $switchOutputItem
         [void]$menu.Items.Add($switchOutputItem)
 
         $switchInputItem = [System.Windows.Forms.ToolStripMenuItem]::new("Mikrofon wechseln    $InputHotkey")
@@ -648,7 +930,60 @@ try {
         $switchInputItem.add_Click({
             Invoke-AudioSwitcherSwitch -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Input)
         })
+        $script:switchInputItem = $switchInputItem
         [void]$menu.Items.Add($switchInputItem)
+
+        $muteInputItem = [System.Windows.Forms.ToolStripMenuItem]::new("Mikrofon stummschalten")
+        $muteInputItem.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $muteInputItem.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+        $muteInputItem.Padding = [System.Windows.Forms.Padding]::new(14, 6, 14, 6)
+        $muteInputItem.add_Click({
+            Invoke-AudioSwitcherSwitch -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::InputMuteToggle)
+        })
+        $script:muteInputItem = $muteInputItem
+        [void]$menu.Items.Add($muteInputItem)
+        [void]$menu.Items.Add([System.Windows.Forms.ToolStripSeparator]::new())
+
+        $selectOutputMenu = [System.Windows.Forms.ToolStripMenuItem]::new("Ausgabegeraet waehlen")
+        $selectOutputMenu.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $selectOutputMenu.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+        $selectOutputMenu.Padding = [System.Windows.Forms.Padding]::new(14, 6, 14, 6)
+        $selectOutputMenu.DropDown.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $selectOutputMenu.DropDown.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+        [void]$menu.Items.Add($selectOutputMenu)
+
+        $selectInputMenu = [System.Windows.Forms.ToolStripMenuItem]::new("Mikrofon waehlen")
+        $selectInputMenu.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $selectInputMenu.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+        $selectInputMenu.Padding = [System.Windows.Forms.Padding]::new(14, 6, 14, 6)
+        $selectInputMenu.DropDown.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $selectInputMenu.DropDown.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+        [void]$menu.Items.Add($selectInputMenu)
+        [void]$menu.Items.Add([System.Windows.Forms.ToolStripSeparator]::new())
+
+        $openConfigItem = [System.Windows.Forms.ToolStripMenuItem]::new("Konfiguration oeffnen")
+        $openConfigItem.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $openConfigItem.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+        $openConfigItem.Padding = [System.Windows.Forms.Padding]::new(14, 6, 14, 6)
+        $openConfigItem.add_Click({
+            $configFilePath = Join-Path $PSScriptRoot "config.json"
+            if (Test-Path -LiteralPath $configFilePath) {
+                Start-Process -FilePath $configFilePath
+            }
+            else {
+                Publish-SwitchMessage -Message "Konfiguration: config.json nicht gefunden"
+            }
+        })
+        [void]$menu.Items.Add($openConfigItem)
+
+        $reloadConfigItem = [System.Windows.Forms.ToolStripMenuItem]::new("Konfiguration neu laden")
+        $reloadConfigItem.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $reloadConfigItem.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+        $reloadConfigItem.Padding = [System.Windows.Forms.Padding]::new(14, 6, 14, 6)
+        $reloadConfigItem.add_Click({
+            Invoke-AudioSwitcherReloadConfig
+        })
+        [void]$menu.Items.Add($reloadConfigItem)
         [void]$menu.Items.Add([System.Windows.Forms.ToolStripSeparator]::new())
 
         $quitItem = [System.Windows.Forms.ToolStripMenuItem]::new("Beenden")
@@ -659,16 +994,17 @@ try {
             [System.Windows.Forms.Application]::Exit()
         })
         [void]$menu.Items.Add($quitItem)
+
+        $script:selectOutputMenu = $selectOutputMenu
+        $script:selectInputMenu = $selectInputMenu
+        $menu.add_Opening({
+            Update-TrayDeviceSubMenu -ParentItem $script:selectOutputMenu -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
+            Update-TrayDeviceSubMenu -ParentItem $script:selectInputMenu -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Input)
+        })
+
+        Update-TrayMenuLabels
         $tray.ContextMenuStrip = $menu
     }
-
-    $switchHandler = {
-        param($source, $switchEvent)
-        Publish-SwitchMessage -Message $switchEvent.Message
-    }
-
-    $outputWindow.add_Switched($switchHandler)
-    $inputWindow.add_Switched($switchHandler)
 
     Write-Host "Audio Switcher laeuft. Ausgabe-Hotkey: $OutputHotkey | Mikrofon-Hotkey: $InputHotkey"
     Write-Host "Zum Beenden das Tray-Menue verwenden oder dieses Fenster schliessen."
@@ -710,11 +1046,17 @@ finally {
         $script:notificationMessageFont.Dispose()
         $script:notificationMessageFont = $null
     }
-    if ($outputWindow) {
-        $outputWindow.Dispose()
+    if ($script:outputWindow) {
+        $script:outputWindow.Dispose()
+        $script:outputWindow = $null
     }
-    if ($inputWindow) {
-        $inputWindow.Dispose()
+    if ($script:inputWindow) {
+        $script:inputWindow.Dispose()
+        $script:inputWindow = $null
+    }
+    if ($script:muteInputWindow) {
+        $script:muteInputWindow.Dispose()
+        $script:muteInputWindow = $null
     }
     if ($instanceMutex) {
         try {

@@ -1,8 +1,11 @@
 {
   "OutputHotkey": "Ctrl+Alt+A",
   "InputHotkey": "Ctrl+Alt+M",
+  "MuteInputHotkey": "",
   "ShowTray": true,
   "ShowBalloonTip": false,
+  "UnmuteOnSwitch": true,
+  "SwitchCommunicationsRole": true,
   "NotificationDurationMs": 1800,
   "NotificationPosition": "BottomRight",
   "ExcludedOutputDeviceNamePatterns": [],
