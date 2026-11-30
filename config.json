@@ -2,6 +2,7 @@
   "OutputHotkey": "Ctrl+Alt+A",
   "InputHotkey": "Ctrl+Alt+M",
   "ShowTray": true,
+  "ShowBalloonTip": false,
   "NotificationDurationMs": 1800,
   "NotificationPosition": "BottomRight",
   "ExcludedOutputDeviceNamePatterns": [],

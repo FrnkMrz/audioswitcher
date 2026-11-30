@@ -6,6 +6,33 @@ using System.Windows.Forms;
 
 namespace PortableAudioSwitcher
 {
+    public static class NativeMethods
+    {
+        [DllImport("user32.dll", SetLastError = true)]
+        public static extern bool DestroyIcon(IntPtr hIcon);
+    }
+
+    public sealed class NotificationForm : Form
+    {
+        private const int WS_EX_NOACTIVATE = 0x08000000;
+        private const int WS_EX_TOOLWINDOW = 0x00000080;
+
+        protected override bool ShowWithoutActivation
+        {
+            get { return true; }
+        }
+
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+                return cp;
+            }
+        }
+    }
+
     public sealed class SwitchEventArgs : EventArgs
     {
         public string Message { get; private set; }
@@ -144,12 +171,21 @@ namespace PortableAudioSwitcher
                 collection.GetCount(out count);
                 if (count == 0) throw new InvalidOperationException(noDevicesMessage);
 
-                enumerator.GetDefaultAudioEndpoint(dataFlow, ERole.eConsole, out defaultDevice);
-                string defaultId;
-                defaultDevice.GetId(out defaultId);
+                string defaultId = null;
+                try
+                {
+                    enumerator.GetDefaultAudioEndpoint(dataFlow, ERole.eConsole, out defaultDevice);
+                    if (defaultDevice != null)
+                    {
+                        defaultDevice.GetId(out defaultId);
+                    }
+                }
+                catch (COMException)
+                {
+                    defaultId = null;
+                }
 
                 List<AudioDevice> devices = new List<AudioDevice>();
-                int currentIndex = -1;
 
                 for (uint i = 0; i < count; i++)
                 {
@@ -163,11 +199,6 @@ namespace PortableAudioSwitcher
                         if (!IsExcluded(name, excludedDeviceNamePatterns))
                         {
                             devices.Add(new AudioDevice(id, name));
-
-                            if (String.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase))
-                            {
-                                currentIndex = devices.Count - 1;
-                            }
                         }
                     }
                     finally
@@ -181,6 +212,25 @@ namespace PortableAudioSwitcher
                     throw new InvalidOperationException(noDevicesAfterExclusionsMessage);
                 }
 
+                devices.Sort(delegate (AudioDevice a, AudioDevice b)
+                {
+                    int nameCompare = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
+                    return nameCompare != 0 ? nameCompare : StringComparer.OrdinalIgnoreCase.Compare(a.Id, b.Id);
+                });
+
+                int currentIndex = -1;
+                if (defaultId != null)
+                {
+                    for (int i = 0; i < devices.Count; i++)
+                    {
+                        if (String.Equals(devices[i].Id, defaultId, StringComparison.OrdinalIgnoreCase))
+                        {
+                            currentIndex = i;
+                            break;
+                        }
+                    }
+                }
+
                 int nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % devices.Count;
                 AudioDevice next = devices[nextIndex];
 
@@ -190,15 +240,16 @@ namespace PortableAudioSwitcher
                     ThrowIfFailed(policyConfig.SetDefaultEndpoint(next.Id, ERole.eConsole), "eConsole");
                     ThrowIfFailed(policyConfig.SetDefaultEndpoint(next.Id, ERole.eMultimedia), "eMultimedia");
                     ThrowIfFailed(policyConfig.SetDefaultEndpoint(next.Id, ERole.eCommunications), "eCommunications");
-                    if (dataFlow == EDataFlow.eRender)
-                    {
-                        UnmuteEndpoint(enumerator, next.Id);
-                    }
                 }
                 catch (COMException ex)
                 {
                     throw new InvalidOperationException(
                         "COM-Fehler beim Setzen des Standard-Audiogeraets '" + next.Name + "': HRESULT 0x" + ex.ErrorCode.ToString("X8") + " \u2013 " + ex.Message, ex);
+                }
+
+                if (dataFlow == EDataFlow.eRender)
+                {
+                    TryUnmuteEndpoint(enumerator, next.Id);
                 }
 
                 return messagePrefix + ": " + next.Name;
@@ -212,7 +263,7 @@ namespace PortableAudioSwitcher
             }
         }
 
-        private static void UnmuteEndpoint(IMMDeviceEnumerator enumerator, string deviceId)
+        private static void TryUnmuteEndpoint(IMMDeviceEnumerator enumerator, string deviceId)
         {
             IMMDevice device = null;
             object endpointVolumeObject = null;
@@ -227,12 +278,18 @@ namespace PortableAudioSwitcher
                 endpointVolume = (IAudioEndpointVolume)endpointVolumeObject;
 
                 bool isMuted;
-                ThrowIfFailed(endpointVolume.GetMute(out isMuted), "Audioausgabe-Stummschaltung lesen");
-                if (isMuted)
+                if (endpointVolume.GetMute(out isMuted) >= 0 && isMuted)
                 {
                     Guid eventContext = Guid.Empty;
-                    ThrowIfFailed(endpointVolume.SetMute(false, ref eventContext), "Audioausgabe-Stummschaltung aufheben");
+                    endpointVolume.SetMute(false, ref eventContext);
                 }
+            }
+            catch (COMException)
+            {
+                // Best-effort: some virtual or special audio endpoints do not expose IAudioEndpointVolume.
+            }
+            catch (InvalidCastException)
+            {
             }
             finally
             {
@@ -269,6 +326,7 @@ namespace PortableAudioSwitcher
                     }
                 }
 
+                devices.Sort(StringComparer.OrdinalIgnoreCase);
                 return devices.ToArray();
             }
             finally
@@ -476,7 +534,7 @@ namespace PortableAudioSwitcher
         public ushort wReserved2;
         public ushort wReserved3;
         public IntPtr p;
-        public int p2;
+        public IntPtr p2;
 
         public string GetString()
         {

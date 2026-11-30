@@ -1,4 +1,4 @@
-﻿$ErrorActionPreference = "Stop"
+$ErrorActionPreference = "Stop"
 
 Describe "AudioSwitcher repository smoke tests" {
     BeforeAll {
@@ -136,6 +136,7 @@ Describe "AudioSwitcher repository smoke tests" {
                 $driveRoot = [System.IO.Path]::GetPathRoot($tempRoot)
                 & $script:AssertThrows { & $script:portableInstallPath -DestinationPath $driveRoot } "Portable install should reject a drive root as DestinationPath."
                 & $script:AssertThrows { & $script:portableUninstallPath -DestinationPath $driveRoot } "Portable uninstall should reject a drive root as DestinationPath."
+                & $script:AssertThrows { & $script:portableInstallPath -DestinationPath $script:repoRoot } "Portable install should reject installing into its own source directory."
             }
             finally {
                 if (Test-Path -LiteralPath $tempRoot) {
@@ -239,11 +240,17 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertMatch -Content $script:scriptContent -Pattern 'MOD_CONTROL' -Message "Hotkey modifier constants should be documented."
         & $script:AssertMatch -Content $script:scriptContent -Pattern 'Pixelmasse auf skalierten Displays korrekt bleiben' -Message "Fixed notification size should mention DPI scaling."
         & $script:AssertMatch -Content $script:scriptContent -Pattern '\[Math\]::Min\(\$formWidth,\s*600\)' -Message "Die Benachrichtigungsbreite wird nicht auf maximal 600 Pixel gedeckelt (erwartet: [Math]::Min(`$formWidth, 600))."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'NotificationForm' -Message "Notification should use non-activating NotificationForm."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'Format-TrayTooltipText' -Message "Tray tooltip text should be safely truncated."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'PortableAudioSwitcher_SingleInstance' -Message "Single-instance mutex guard is missing."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'ShowBalloonTip' -Message "Optional balloon tip setting is missing."
     }
 
     It "contains required native and packaging features" {
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'RegisterHotKey' -Message "Hotkey registration entry point is missing."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'MOD_NOREPEAT' -Message "Hotkey repeat suppression is missing."
+        & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'ShowWithoutActivation' -Message "NotificationForm should not steal focus."
+        & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'WS_EX_NOACTIVATE' -Message "NotificationForm should set WS_EX_NOACTIVATE."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'AudioDeviceKind' -Message "Hotkey window should know whether it controls output or input."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'SwitchOutputToNext' -Message "Output switching entry point is missing."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'SwitchInputToNext' -Message "Input switching entry point is missing."
@@ -264,6 +271,7 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertTrue ($config.OutputHotkey -eq "Ctrl+Alt+A") "config.json default output hotkey is incorrect."
         & $script:AssertTrue ($config.InputHotkey -eq "Ctrl+Alt+M") "config.json default input hotkey is incorrect."
         & $script:AssertTrue ($config.ShowTray -eq $true) "config.json should enable tray by default."
+        & $script:AssertTrue ($config.ShowBalloonTip -eq $false) "config.json should disable duplicate balloon tips by default."
         & $script:AssertTrue ($config.NotificationDurationMs -ge 500) "config.json notification duration is too low."
         & $script:AssertTrue ($config.NotificationPosition -eq "BottomRight") "config.json notification position is incorrect."
         & $script:AssertTrue (($config.PSObject.Properties.Name -contains "ExcludedOutputDeviceNamePatterns")) "config.json output excluded device list is missing."
@@ -288,6 +296,7 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertMatch -Content $script:portableUninstallContent -Pattern 'LOCALAPPDATA' -Message "Portable uninstaller should default to LocalAppData."
         & $script:AssertMatch -Content $script:portableUninstallContent -Pattern 'CreateShortcut' -Message "Portable uninstaller should inspect the startup shortcut before deleting it."
         & $script:AssertMatch -Content $script:portableUninstallContent -Pattern 'TargetPath' -Message "Portable uninstaller should only remove autostart for the matching installation."
+        & $script:AssertMatch -Content $script:portableUninstallContent -Pattern 'WorkingDirectory' -Message "Portable uninstaller should recognize PowerShell autostart shortcuts via WorkingDirectory."
         & $script:AssertMatch -Content $script:portableUninstallContent -Pattern '\.audioswitcher-install\.json' -Message "Portable uninstaller should recognize the install manifest."
         & $script:AssertMatch -Content $script:uninstallAutostartContent -Pattern 'Remove-Item' -Message "Autostart uninstaller should remove the shortcut."
 
@@ -345,6 +354,8 @@ Describe "AudioSwitcher repository smoke tests" {
 
         [void][PortableAudioSwitcher.AudioSwitcher]
         [void][PortableAudioSwitcher.HotkeyWindow]
+        [void][PortableAudioSwitcher.NotificationForm]
+        [void][PortableAudioSwitcher.NativeMethods]
 
         $outputDevices = [PortableAudioSwitcher.AudioSwitcher]::ListOutputDevices()
         $inputDevices = [PortableAudioSwitcher.AudioSwitcher]::ListInputDevices()
@@ -353,7 +364,7 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertTrue ($null -ne $inputDevices) "Input device enumeration returned null."
     }
 
-    It "parses hotkeys from ConvertTo-HotkeyParts" {
+    It "parses hotkeys from ConvertTo-HotkeyParts and validates config helpers" {
         $scriptParseErrors = $null
         $scriptAst = [System.Management.Automation.Language.Parser]::ParseInput($script:scriptContent, [ref]$null, [ref]$scriptParseErrors)
         & $script:AssertTrue ($scriptParseErrors.Count -eq 0) "AST parse failed for AudioSwitcher.ps1."
@@ -364,10 +375,26 @@ Describe "AudioSwitcher repository smoke tests" {
                 $node.Name -eq "ConvertTo-HotkeyParts"
         }, $true)
 
+        $assertConfigAst = $scriptAst.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -eq "Assert-AudioSwitcherConfig"
+        }, $true)
+
+        $tooltipAst = $scriptAst.Find({
+            param($node)
+            $node -is [System.Management.Automation.Language.FunctionDefinitionAst] -and
+                $node.Name -eq "Format-TrayTooltipText"
+        }, $true)
+
         & $script:AssertTrue ($hotkeyFunctionAst -ne $null) "ConvertTo-HotkeyParts function was not found."
+        & $script:AssertTrue ($assertConfigAst -ne $null) "Assert-AudioSwitcherConfig function was not found."
+        & $script:AssertTrue ($tooltipAst -ne $null) "Format-TrayTooltipText function was not found."
 
         $hotkeyTestScript = [scriptblock]::Create(@"
 $($hotkeyFunctionAst.Extent.Text)
+$($assertConfigAst.Extent.Text)
+$($tooltipAst.Extent.Text)
 
 `$ctrlAltA = ConvertTo-HotkeyParts -HotkeyText "Ctrl+Alt+A"
 if (`$ctrlAltA.Modifiers -ne 3 -or `$ctrlAltA.Key -ne [uint32][int][System.Windows.Forms.Keys]::A) {
@@ -383,13 +410,47 @@ if (`$strgAltF8.Modifiers -ne 3 -or `$strgAltF8.Key -ne [uint32][int][System.Win
 if (`$winShiftS.Modifiers -ne 12 -or `$winShiftS.Key -ne [uint32][int][System.Windows.Forms.Keys]::S) {
     throw "Win+Shift+S parsed incorrectly."
 }
+
+`$ctrlAlt1 = ConvertTo-HotkeyParts -HotkeyText "Ctrl+Alt+1"
+if (`$ctrlAlt1.Modifiers -ne 3 -or `$ctrlAlt1.Key -ne [uint32][int][System.Windows.Forms.Keys]::D1) {
+    throw "Ctrl+Alt+1 digit key parsed incorrectly."
+}
+
+`$shortTooltip = Format-TrayTooltipText -Text "Audio Switcher (Ctrl+Alt+A / Ctrl+Alt+M)"
+if (`$shortTooltip -ne "Audio Switcher (Ctrl+Alt+A / Ctrl+Alt+M)") {
+    throw "Short tooltip text should not be truncated."
+}
+
+`$longTooltip = Format-TrayTooltipText -Text "Audio Switcher (Ctrl+Alt+Shift+MediaNextTrack / Ctrl+Alt+Shift+MediaPreviousTrack)"
+if (`$longTooltip.Length -ne 63 -or -not `$longTooltip.EndsWith("...")) {
+    throw "Long tooltip text should be truncated to 63 characters with ellipsis."
+}
 "@)
 
         & $hotkeyTestScript
 
-        & $script:AssertThrows { & $hotkeyFunctionAst.Extent.Text; ConvertTo-HotkeyParts -HotkeyText "" } "Empty hotkey should fail."
-        & $script:AssertThrows { & $hotkeyFunctionAst.Extent.Text; ConvertTo-HotkeyParts -HotkeyText "Ctrl+Alt+A+B" } "Multiple normal keys should fail."
-        & $script:AssertThrows { & $hotkeyFunctionAst.Extent.Text; ConvertTo-HotkeyParts -HotkeyText "Ctrl+Alt+DefinitelyNotAKey" } "Unknown key should fail."
+        $invokeHotkey = {
+            param([string]$InputHotkey)
+            $sb = [scriptblock]::Create($hotkeyFunctionAst.Extent.Text + "`nConvertTo-HotkeyParts -HotkeyText '$InputHotkey'")
+            & $sb
+        }
+
+        & $script:AssertThrows { & $invokeHotkey "" } "Empty hotkey should fail."
+        & $script:AssertThrows { & $invokeHotkey "Ctrl+Alt+A+B" } "Multiple normal keys should fail."
+        & $script:AssertThrows { & $invokeHotkey "Ctrl+Alt+DefinitelyNotAKey" } "Unknown key should fail."
+
+        $duplicateAliasTest = [scriptblock]::Create(@"
+$($hotkeyFunctionAst.Extent.Text)
+$($assertConfigAst.Extent.Text)
+`$script:config = [pscustomobject]@{
+    OutputHotkey = "Ctrl+Alt+A"
+    InputHotkey = "Alt+Strg+A"
+    NotificationPosition = "BottomRight"
+    NotificationDurationMs = 1800
+}
+Assert-AudioSwitcherConfig
+"@)
+        & $script:AssertThrows { & $duplicateAliasTest } "Semantically identical hotkeys (Ctrl+Alt+A vs Alt+Strg+A) should be rejected."
     }
 
     It "parses helper scripts and validates launcher" {
@@ -399,6 +460,8 @@ if (`$winShiftS.Modifiers -ne 12 -or `$winShiftS.Key -ne [uint32][int][System.Wi
 
         & $script:AssertScriptParses -Content $script:portableInstallContent -Label "Install-Portable.ps1"
         & $script:AssertScriptParses -Content $script:portableUninstallContent -Label "Uninstall-Portable.ps1"
+        & $script:AssertScriptParses -Content $script:installAutostartContent -Label "Install-Autostart.ps1"
+        & $script:AssertScriptParses -Content $script:uninstallAutostartContent -Label "Uninstall-Autostart.ps1"
     }
 
     It "installs, updates and uninstalls portable builds" {

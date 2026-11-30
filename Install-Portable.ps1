@@ -88,6 +88,12 @@ function Write-InstallState {
 
 Assert-SafeInstallationPath -Path $destinationRoot
 
+$normalizedSourceRoot = [System.IO.Path]::GetFullPath($sourceRoot).TrimEnd('\')
+$normalizedDestinationRoot = $destinationRoot.TrimEnd('\')
+if ([string]::Equals($normalizedSourceRoot, $normalizedDestinationRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+    throw "Quell- und Zielordner duerfen nicht identisch sein: $destinationRoot"
+}
+
 $managedRelativePaths = Get-ManagedRelativePaths
 $itemsToCopy = @(
     "Assets",
