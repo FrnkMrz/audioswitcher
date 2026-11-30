@@ -16,12 +16,33 @@ function Remove-AutostartForInstallation {
         return
     }
 
-    $shell = New-Object -ComObject WScript.Shell
-    $shortcut = $shell.CreateShortcut($shortcutPath)
-    $expectedLauncherPath = Join-Path $RootPath "Start-AudioSwitcher.bat"
-    if ([string]::Equals($shortcut.TargetPath, $expectedLauncherPath, [System.StringComparison]::OrdinalIgnoreCase)) {
-        Remove-Item -LiteralPath $shortcutPath -Force
-        Write-Host "Autostart entfernt: $shortcutPath"
+    $shell = $null
+    $shortcut = $null
+    try {
+        $shell = New-Object -ComObject WScript.Shell
+        $shortcut = $shell.CreateShortcut($shortcutPath)
+        $normalizedRoot = $RootPath.TrimEnd('\')
+        $expectedLauncherPath = Join-Path $normalizedRoot "Start-AudioSwitcher.bat"
+        $expectedScriptPath = Join-Path $normalizedRoot "AudioSwitcher.ps1"
+
+        $matchesLegacyTarget = [string]::Equals($shortcut.TargetPath, $expectedLauncherPath, [System.StringComparison]::OrdinalIgnoreCase)
+        $matchesWorkingDir = (-not [string]::IsNullOrWhiteSpace($shortcut.WorkingDirectory)) -and
+            [string]::Equals($shortcut.WorkingDirectory.TrimEnd('\'), $normalizedRoot, [System.StringComparison]::OrdinalIgnoreCase)
+        $matchesScriptArgument = (-not [string]::IsNullOrWhiteSpace($shortcut.Arguments)) -and
+            ($shortcut.Arguments.IndexOf($expectedScriptPath, [System.StringComparison]::OrdinalIgnoreCase) -ge 0)
+
+        if ($matchesLegacyTarget -or $matchesWorkingDir -or $matchesScriptArgument) {
+            Remove-Item -LiteralPath $shortcutPath -Force
+            Write-Host "Autostart entfernt: $shortcutPath"
+        }
+    }
+    finally {
+        if ($shortcut) {
+            [void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($shortcut)
+        }
+        if ($shell) {
+            [void][System.Runtime.InteropServices.Marshal]::FinalReleaseComObject($shell)
+        }
     }
 }
 

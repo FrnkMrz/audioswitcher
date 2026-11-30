@@ -85,6 +85,7 @@ Beispiel:
   "OutputHotkey": "Ctrl+Alt+A",
   "InputHotkey": "Ctrl+Alt+M",
   "ShowTray": true,
+  "ShowBalloonTip": false,
   "NotificationDurationMs": 1800,
   "NotificationPosition": "BottomRight",
   "ExcludedOutputDeviceNamePatterns": [],
@@ -97,6 +98,7 @@ Beispiel:
 - OutputHotkey: Hotkey fuer Ausgabegeraet-Wechsel
 - InputHotkey: Hotkey fuer Mikrofon-Wechsel
 - ShowTray: Tray-Symbol ein/aus
+- ShowBalloonTip: Zusaetzliche Windows-Tray-Balloon-Benachrichtigung ein/aus (Standard: `false`, um doppelte Meldungen neben dem Overlay zu vermeiden)
 - NotificationDurationMs: Sichtdauer des Overlays in Millisekunden (Minimum 500)
 - NotificationPosition: BottomRight, BottomLeft, TopRight oder TopLeft
 - ExcludedOutputDeviceNamePatterns: Wildcard-Muster fuer auszuschliessende Ausgabegeraete (`*` fuer beliebig viele Zeichen, `?` fuer genau ein Zeichen)

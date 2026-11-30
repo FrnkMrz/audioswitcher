@@ -14,16 +14,6 @@ if ([System.Threading.Thread]::CurrentThread.GetApartmentState() -ne [System.Thr
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
-Add-Type @"
-using System;
-using System.Runtime.InteropServices;
-
-public static class AudioSwitcherUser32
-{
-    [DllImport("user32.dll", SetLastError = true)]
-    public static extern bool DestroyIcon(IntPtr hIcon);
-}
-"@
 
 try {
     [System.Windows.Forms.Application]::SetHighDpiMode([System.Windows.Forms.HighDpiMode]::PerMonitorV2) | Out-Null
@@ -69,6 +59,7 @@ function Get-AudioSwitcherConfig {
         OutputHotkey = "Ctrl+Alt+A"
         InputHotkey = "Ctrl+Alt+M"
         ShowTray = $true
+        ShowBalloonTip = $false
         NotificationDurationMs = 1800
         NotificationPosition = "BottomRight"
         ExcludedOutputDeviceNamePatterns = @()
@@ -131,7 +122,12 @@ function ConvertTo-HotkeyParts {
                 if ($keyName) {
                     throw "Bitte genau eine normale Taste im Hotkey verwenden. Beispiel: Ctrl+Alt+A"
                 }
-                $keyName = $part
+                if ($part -match '^[0-9]$') {
+                    $keyName = "D$part"
+                }
+                else {
+                    $keyName = $part
+                }
             }
         }
     }
@@ -175,12 +171,29 @@ function Assert-AudioSwitcherConfig {
         throw "InputHotkey darf nicht leer sein."
     }
 
-    if ([string]::Equals($script:config.OutputHotkey.Trim(), $script:config.InputHotkey.Trim(), [System.StringComparison]::OrdinalIgnoreCase)) {
+    $outputParts = ConvertTo-HotkeyParts -HotkeyText $script:config.OutputHotkey
+    $inputParts = ConvertTo-HotkeyParts -HotkeyText $script:config.InputHotkey
+
+    if (($outputParts.Modifiers -eq $inputParts.Modifiers) -and ($outputParts.Key -eq $inputParts.Key)) {
         throw "OutputHotkey und InputHotkey duerfen nicht identisch sein. Bitte waehlen Sie zwei unterschiedliche Kombinationen."
     }
+}
 
-    [void](ConvertTo-HotkeyParts -HotkeyText $script:config.OutputHotkey)
-    [void](ConvertTo-HotkeyParts -HotkeyText $script:config.InputHotkey)
+function Format-TrayTooltipText {
+    param(
+        [string]$Text,
+        [int]$MaxLength = 63
+    )
+
+    if ([string]::IsNullOrEmpty($Text) -or $Text.Length -le $MaxLength) {
+        return $Text
+    }
+
+    if ($MaxLength -le 3) {
+        return $Text.Substring(0, $MaxLength)
+    }
+
+    return $Text.Substring(0, $MaxLength - 3) + "..."
 }
 
 function Write-AudioSwitcherDeviceList {
@@ -279,7 +292,7 @@ function New-AudioSwitcherTrayIcon {
             $tempIcon.Dispose()
         }
         if ($iconHandle -ne [IntPtr]::Zero) {
-            [AudioSwitcherUser32]::DestroyIcon($iconHandle) | Out-Null
+            [PortableAudioSwitcher.NativeMethods]::DestroyIcon($iconHandle) | Out-Null
         }
         if ($waveOuterPen) {
             $waveOuterPen.Dispose()
@@ -320,7 +333,14 @@ function Show-SwitchNotification {
         $script:notificationForm = $null
     }
 
-    $form = [System.Windows.Forms.Form]::new()
+    if (-not $script:notificationTitleFont) {
+        $script:notificationTitleFont = [System.Drawing.Font]::new("Segoe UI", 9, [System.Drawing.FontStyle]::Regular)
+    }
+    if (-not $script:notificationMessageFont) {
+        $script:notificationMessageFont = [System.Drawing.Font]::new("Segoe UI", 12, [System.Drawing.FontStyle]::Bold)
+    }
+
+    $form = [PortableAudioSwitcher.NotificationForm]::new()
     $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
     $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
     $form.ShowInTaskbar = $false
@@ -337,11 +357,19 @@ function Show-SwitchNotification {
     elseif ($Message -match '^Audioausgabe:\s*(.+)$') {
         $displayMessage = $Matches[1]
     }
+    elseif ($Message -match '^Mikrofon-Wechsel fehlgeschlagen:\s*(.+)$') {
+        $title = "Mikrofon-Wechsel fehlgeschlagen"
+        $displayMessage = $Matches[1]
+    }
+    elseif ($Message -match '^Audioausgabe-Wechsel fehlgeschlagen:\s*(.+)$') {
+        $title = "Audioausgabe-Wechsel fehlgeschlagen"
+        $displayMessage = $Matches[1]
+    }
 
     $titleLabel = [System.Windows.Forms.Label]::new()
     $titleLabel.Text = $title
     $titleLabel.ForeColor = [System.Drawing.Color]::FromArgb(180, 190, 205)
-    $titleLabel.Font = [System.Drawing.Font]::new("Segoe UI", 9, [System.Drawing.FontStyle]::Regular)
+    $titleLabel.Font = $script:notificationTitleFont
     # AutoSize muss deaktiviert sein, damit wir eine feste Breite vergeben koennen.
     # Nur mit fester Breite koennen lange Texte sauber abgeschnitten/ellipsiert dargestellt werden.
     $titleLabel.AutoSize = $false
@@ -349,7 +377,7 @@ function Show-SwitchNotification {
     $messageLabel = [System.Windows.Forms.Label]::new()
     $messageLabel.Text = $displayMessage
     $messageLabel.ForeColor = [System.Drawing.Color]::White
-    $messageLabel.Font = [System.Drawing.Font]::new("Segoe UI", 12, [System.Drawing.FontStyle]::Bold)
+    $messageLabel.Font = $script:notificationMessageFont
     # AutoSize muss ebenfalls deaktiviert sein, damit die explizit gesetzte Breite wirksam ist.
     $messageLabel.AutoSize = $false
     # AutoEllipsis greift nur dann sichtbar, wenn das Label eine feste (begrenzte) Breite hat.
@@ -426,9 +454,11 @@ function Show-SwitchNotification {
     $timer = [System.Windows.Forms.Timer]::new()
     $timer.Interval = [Math]::Max(500, [int]$script:config.NotificationDurationMs)
     $timer.add_Tick({
-        $script:notificationTimer.Stop()
-        $script:notificationTimer.Dispose()
-        $script:notificationTimer = $null
+        if ($script:notificationTimer) {
+            $script:notificationTimer.Stop()
+            $script:notificationTimer.Dispose()
+            $script:notificationTimer = $null
+        }
 
         if ($script:notificationForm) {
             $script:notificationForm.Close()
@@ -449,7 +479,7 @@ function Publish-SwitchMessage {
 
     Write-Host $Message
     Show-SwitchNotification -Message $Message
-    if ($script:tray) {
+    if ($script:tray -and $script:config.ShowBalloonTip) {
         $script:tray.BalloonTipTitle = "Audio Switcher"
         $script:tray.BalloonTipText = $Message
         $script:tray.ShowBalloonTip(1200)
@@ -501,6 +531,11 @@ function New-AudioSwitcherHotkeyWindow {
     }
 }
 
+$script:notificationForm = $null
+$script:notificationTimer = $null
+$script:notificationTitleFont = $null
+$script:notificationMessageFont = $null
+
 $script:config = Get-AudioSwitcherConfig
 if ($Hotkey -and -not $OutputHotkey) {
     $OutputHotkey = $Hotkey
@@ -533,106 +568,108 @@ if ($ListDevices) {
     return
 }
 
+$createdNewInstance = $false
+$instanceMutex = [System.Threading.Mutex]::new($true, "Local\PortableAudioSwitcher_SingleInstance", [ref]$createdNewInstance)
+if (-not $createdNewInstance) {
+    $instanceMutex.Dispose()
+    Write-Host "Audio Switcher laeuft bereits im Hintergrund."
+    return
+}
+
 $outputWindow = $null
 $inputWindow = $null
+$tray = $null
+$trayIcon = $null
+$menu = $null
+$menuTitleFont = $null
+$menuHotkeysFont = $null
+$script:tray = $null
+
 try {
     $outputWindow = New-AudioSwitcherHotkeyWindow -Label "Audioausgabe" -HotkeyText $OutputHotkey -Id 41011 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
     $inputWindow = New-AudioSwitcherHotkeyWindow -Label "Mikrofon" -HotkeyText $InputHotkey -Id 41012 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Input)
-}
-catch {
-    if ($outputWindow) {
-        $outputWindow.Dispose()
+
+    if ($script:config.ShowTray) {
+        $tray = [System.Windows.Forms.NotifyIcon]::new()
+        try {
+            $trayIcon = New-AudioSwitcherTrayIcon
+        }
+        catch {
+            $trayIcon = $null
+        }
+
+        if ($trayIcon) {
+            $tray.Icon = $trayIcon
+        }
+        else {
+            $tray.Icon = [System.Drawing.SystemIcons]::Application
+        }
+        $tray.Text = Format-TrayTooltipText -Text "Audio Switcher ($OutputHotkey / $InputHotkey)"
+        $tray.Visible = $true
+        $script:tray = $tray
+
+        $menu = [System.Windows.Forms.ContextMenuStrip]::new()
+        $menu.ShowImageMargin = $false
+        $menu.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $menu.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+
+        $menuTitleFont = [System.Drawing.Font]::new("Segoe UI Semibold", 9.5, [System.Drawing.FontStyle]::Bold)
+        $menuTitle = [System.Windows.Forms.ToolStripMenuItem]::new("Audio Switcher")
+        $menuTitle.Enabled = $false
+        $menuTitle.Font = $menuTitleFont
+        $menuTitle.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+        $menuTitle.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $menuTitle.Padding = [System.Windows.Forms.Padding]::new(14, 8, 14, 2)
+        [void]$menu.Items.Add($menuTitle)
+
+        $menuHotkeysFont = [System.Drawing.Font]::new("Segoe UI", 8.5, [System.Drawing.FontStyle]::Regular)
+        $menuHotkeys = [System.Windows.Forms.ToolStripMenuItem]::new("$OutputHotkey  |  $InputHotkey")
+        $menuHotkeys.Enabled = $false
+        $menuHotkeys.Font = $menuHotkeysFont
+        $menuHotkeys.ForeColor = [System.Drawing.Color]::FromArgb(162, 186, 198)
+        $menuHotkeys.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $menuHotkeys.Padding = [System.Windows.Forms.Padding]::new(14, 0, 14, 8)
+        [void]$menu.Items.Add($menuHotkeys)
+        [void]$menu.Items.Add([System.Windows.Forms.ToolStripSeparator]::new())
+
+        $switchOutputItem = [System.Windows.Forms.ToolStripMenuItem]::new("Ausgabe wechseln    $OutputHotkey")
+        $switchOutputItem.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $switchOutputItem.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+        $switchOutputItem.Padding = [System.Windows.Forms.Padding]::new(14, 6, 14, 6)
+        $switchOutputItem.add_Click({
+            Invoke-AudioSwitcherSwitch -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
+        })
+        [void]$menu.Items.Add($switchOutputItem)
+
+        $switchInputItem = [System.Windows.Forms.ToolStripMenuItem]::new("Mikrofon wechseln    $InputHotkey")
+        $switchInputItem.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $switchInputItem.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
+        $switchInputItem.Padding = [System.Windows.Forms.Padding]::new(14, 6, 14, 6)
+        $switchInputItem.add_Click({
+            Invoke-AudioSwitcherSwitch -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Input)
+        })
+        [void]$menu.Items.Add($switchInputItem)
+        [void]$menu.Items.Add([System.Windows.Forms.ToolStripSeparator]::new())
+
+        $quitItem = [System.Windows.Forms.ToolStripMenuItem]::new("Beenden")
+        $quitItem.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
+        $quitItem.ForeColor = [System.Drawing.Color]::FromArgb(255, 186, 178)
+        $quitItem.Padding = [System.Windows.Forms.Padding]::new(14, 6, 14, 6)
+        $quitItem.add_Click({
+            [System.Windows.Forms.Application]::Exit()
+        })
+        [void]$menu.Items.Add($quitItem)
+        $tray.ContextMenuStrip = $menu
     }
-    if ($inputWindow) {
-        $inputWindow.Dispose()
+
+    $switchHandler = {
+        param($source, $switchEvent)
+        Publish-SwitchMessage -Message $switchEvent.Message
     }
 
-    throw
-}
+    $outputWindow.add_Switched($switchHandler)
+    $inputWindow.add_Switched($switchHandler)
 
-$tray = $null
-$trayIcon = $null
-$script:tray = $null
-if ($script:config.ShowTray) {
-    $tray = [System.Windows.Forms.NotifyIcon]::new()
-    try {
-        $trayIcon = New-AudioSwitcherTrayIcon
-    }
-    catch {
-        $trayIcon = $null
-    }
-
-    if ($trayIcon) {
-        $tray.Icon = $trayIcon
-    }
-    else {
-        $tray.Icon = [System.Drawing.SystemIcons]::Application
-    }
-    $tray.Text = "Audio Switcher ($OutputHotkey / $InputHotkey)"
-    $tray.Visible = $true
-    $script:tray = $tray
-
-    $menu = [System.Windows.Forms.ContextMenuStrip]::new()
-    $menu.ShowImageMargin = $false
-    $menu.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
-    $menu.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
-
-    $menuTitle = [System.Windows.Forms.ToolStripMenuItem]::new("Audio Switcher")
-    $menuTitle.Enabled = $false
-    $menuTitle.Font = [System.Drawing.Font]::new("Segoe UI Semibold", 9.5, [System.Drawing.FontStyle]::Bold)
-    $menuTitle.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
-    $menuTitle.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
-    $menuTitle.Padding = [System.Windows.Forms.Padding]::new(14, 8, 14, 2)
-    [void]$menu.Items.Add($menuTitle)
-
-    $menuHotkeys = [System.Windows.Forms.ToolStripMenuItem]::new("$OutputHotkey  |  $InputHotkey")
-    $menuHotkeys.Enabled = $false
-    $menuHotkeys.Font = [System.Drawing.Font]::new("Segoe UI", 8.5, [System.Drawing.FontStyle]::Regular)
-    $menuHotkeys.ForeColor = [System.Drawing.Color]::FromArgb(162, 186, 198)
-    $menuHotkeys.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
-    $menuHotkeys.Padding = [System.Windows.Forms.Padding]::new(14, 0, 14, 8)
-    [void]$menu.Items.Add($menuHotkeys)
-    [void]$menu.Items.Add([System.Windows.Forms.ToolStripSeparator]::new())
-
-    $switchOutputItem = [System.Windows.Forms.ToolStripMenuItem]::new("Ausgabe wechseln    $OutputHotkey")
-    $switchOutputItem.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
-    $switchOutputItem.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
-    $switchOutputItem.Padding = [System.Windows.Forms.Padding]::new(14, 6, 14, 6)
-    $switchOutputItem.add_Click({
-        Invoke-AudioSwitcherSwitch -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
-    })
-    [void]$menu.Items.Add($switchOutputItem)
-
-    $switchInputItem = [System.Windows.Forms.ToolStripMenuItem]::new("Mikrofon wechseln    $InputHotkey")
-    $switchInputItem.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
-    $switchInputItem.ForeColor = [System.Drawing.Color]::FromArgb(238, 244, 247)
-    $switchInputItem.Padding = [System.Windows.Forms.Padding]::new(14, 6, 14, 6)
-    $switchInputItem.add_Click({
-        Invoke-AudioSwitcherSwitch -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Input)
-    })
-    [void]$menu.Items.Add($switchInputItem)
-    [void]$menu.Items.Add([System.Windows.Forms.ToolStripSeparator]::new())
-
-    $quitItem = [System.Windows.Forms.ToolStripMenuItem]::new("Beenden")
-    $quitItem.BackColor = [System.Drawing.Color]::FromArgb(18, 27, 38)
-    $quitItem.ForeColor = [System.Drawing.Color]::FromArgb(255, 186, 178)
-    $quitItem.Padding = [System.Windows.Forms.Padding]::new(14, 6, 14, 6)
-    $quitItem.add_Click({
-        [System.Windows.Forms.Application]::Exit()
-    })
-    [void]$menu.Items.Add($quitItem)
-    $tray.ContextMenuStrip = $menu
-}
-
-$switchHandler = {
-    param($source, $switchEvent)
-    Publish-SwitchMessage -Message $switchEvent.Message
-}
-
-$outputWindow.add_Switched($switchHandler)
-$inputWindow.add_Switched($switchHandler)
-
-try {
     Write-Host "Audio Switcher laeuft. Ausgabe-Hotkey: $OutputHotkey | Mikrofon-Hotkey: $InputHotkey"
     Write-Host "Zum Beenden das Tray-Menue verwenden oder dieses Fenster schliessen."
     [System.Windows.Forms.Application]::Run()
@@ -643,21 +680,48 @@ finally {
         $tray.Dispose()
         $script:tray = $null
     }
+    if ($menu) {
+        $menu.Dispose()
+    }
+    if ($menuTitleFont) {
+        $menuTitleFont.Dispose()
+    }
+    if ($menuHotkeysFont) {
+        $menuHotkeysFont.Dispose()
+    }
     if ($trayIcon) {
         $trayIcon.Dispose()
     }
-    if ($notificationTimer) {
-        $notificationTimer.Stop()
-        $notificationTimer.Dispose()
+    if ($script:notificationTimer) {
+        $script:notificationTimer.Stop()
+        $script:notificationTimer.Dispose()
+        $script:notificationTimer = $null
     }
-    if ($notificationForm) {
-        $notificationForm.Close()
-        $notificationForm.Dispose()
+    if ($script:notificationForm) {
+        $script:notificationForm.Close()
+        $script:notificationForm.Dispose()
+        $script:notificationForm = $null
+    }
+    if ($script:notificationTitleFont) {
+        $script:notificationTitleFont.Dispose()
+        $script:notificationTitleFont = $null
+    }
+    if ($script:notificationMessageFont) {
+        $script:notificationMessageFont.Dispose()
+        $script:notificationMessageFont = $null
     }
     if ($outputWindow) {
         $outputWindow.Dispose()
     }
     if ($inputWindow) {
         $inputWindow.Dispose()
+    }
+    if ($instanceMutex) {
+        try {
+            $instanceMutex.ReleaseMutex()
+        }
+        catch {
+        }
+        $instanceMutex.Dispose()
     }
 }
