@@ -8,9 +8,11 @@ German documentation: [README.md](README.md)
 
 Comprehensive project documentation (German): [DOKUMENTATION.md](DOKUMENTATION.md)
 
+Changelog: [CHANGELOG.md](CHANGELOG.md)
+
 ## Quick Start
 
-Download the GitHub Actions artifact or clone the repository on Windows 11:
+Download the release ZIP from GitHub Releases (or GitHub Actions) or clone the repository on Windows 11:
 
 ```powershell
 git clone https://github.com/FrnkMrz/audioswitcher.git
@@ -18,15 +20,18 @@ cd audioswitcher
 .\Start-AudioSwitcher.bat
 ```
 
+`Start-AudioSwitcher.bat` launches silently in the background (`-WindowStyle Hidden`) without leaving a console window open.
+
 Default hotkeys:
 
 ```text
 Ctrl+Alt+A = switch audio output
 Ctrl+Alt+M = switch microphone
+(optional in config.json: MuteInputHotkey, e.g. Ctrl+Alt+S = toggle microphone mute)
 ```
 
-Every key press selects the next active device and shows the newly selected device in a small on-screen notification.
-The tray menu also provides direct actions for switching output, switching microphone, and quitting the tool.
+Every key press selects the next active device and displays a modern Windows 11 on-screen notification (without stealing focus) showing the active device and its current volume.
+Left-clicking the tray icon switches audio output immediately; right-clicking opens the tray menu with direct output/microphone device selection, microphone mute toggle, opening/reloading `config.json` live, and quitting.
 
 Recommended folder for permanent use:
 
@@ -59,43 +64,44 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Uninstall-Portable.ps1
 
 ## Features
 
-- no administrator rights required
+- no administrator rights required (runs entirely in user context)
 - no installation and no external tools
-- configurable global hotkeys
-- cycles through all active audio output devices
-- cycles through all active microphone and recording devices
-- sets the default device for console, multimedia, and communication roles
-- shows the current output or input device after each switch
-- can skip output and input devices by name pattern
-- runs in the background with a tray icon and direct switch actions
+- configurable global hotkeys for output switching, microphone switching, and optional microphone mute toggling
+- cycles deterministically (alphabetical order) through all active audio output devices and microphones
+- direct device selection via dynamic tray submenus (with a checkmark on the current default device) plus left-click tray switching
+- sets the default device for console, multimedia, and optionally communication roles (`SwitchCommunicationsRole`)
+- optionally unmutes the output device automatically on switch (`UnmuteOnSwitch`)
+- modern Windows 11 overlay with native rounded corners, volume percentage readout, and non-activating display (`ShowWithoutActivation`, never steals focus)
+- open and live-reload `config.json` directly from the tray menu without restarting
+- skip output and input devices using wildcard name patterns
+- single-instance guard prevents accidental duplicate launches
 - uses a fixed Audio Switcher icon for both tray and startup shortcut
-- shows a cleaner tray menu with the active hotkeys visible
-- can list active output and input devices with `-ListDevices`
-- optional Windows startup helper scripts
-- CI builds a portable release ZIP
+- list active output and input devices with `-ListDevices`
+- launches silently via `Start-AudioSwitcher.bat` and Windows startup without a visible console window
+- CI runs Windows smoke tests before building and publishing the portable release ZIP
 
 ## Run Directly With PowerShell
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1
+powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1
 ```
 
 Use custom hotkeys:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -OutputHotkey "Ctrl+Alt+F8" -InputHotkey "Ctrl+Alt+F9"
+powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -OutputHotkey "Ctrl+Alt+F8" -InputHotkey "Ctrl+Alt+F9" -MuteInputHotkey "Ctrl+Alt+F10"
 ```
 
 Run without tray icon:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -NoTray
+powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -NoTray
 ```
 
 List active output and input devices:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -ListDevices
+powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -ListDevices
 ```
 
 ## Configuration
@@ -106,7 +112,11 @@ Default settings are stored in `config.json`:
 {
   "OutputHotkey": "Ctrl+Alt+A",
   "InputHotkey": "Ctrl+Alt+M",
+  "MuteInputHotkey": "",
   "ShowTray": true,
+  "ShowBalloonTip": false,
+  "UnmuteOnSwitch": true,
+  "SwitchCommunicationsRole": true,
   "NotificationDurationMs": 1800,
   "NotificationPosition": "BottomRight",
   "ExcludedOutputDeviceNamePatterns": [],
@@ -114,7 +124,19 @@ Default settings are stored in `config.json`:
 }
 ```
 
-`NotificationPosition` supports `BottomRight`, `BottomLeft`, `TopRight`, and `TopLeft`.
+| Field | Default | Description |
+| --- | --- | --- |
+| `OutputHotkey` | `"Ctrl+Alt+A"` | Global hotkey for switching audio output |
+| `InputHotkey` | `"Ctrl+Alt+M"` | Global hotkey for switching microphone |
+| `MuteInputHotkey` | `""` | Optional global hotkey to mute/unmute the default microphone (empty = disabled) |
+| `ShowTray` | `true` | Show tray icon and context menu |
+| `ShowBalloonTip` | `false` | Show additional Windows tray balloon notifications alongside the overlay |
+| `UnmuteOnSwitch` | `true` | Automatically unmute the output device when switching |
+| `SwitchCommunicationsRole` | `true` | Also switch the Windows communications role (`eCommunications`, e.g. for calls) |
+| `NotificationDurationMs` | `1800` | On-screen overlay duration in milliseconds (minimum: `500`) |
+| `NotificationPosition` | `"BottomRight"` | Overlay corner: `BottomRight`, `BottomLeft`, `TopRight`, or `TopLeft` |
+| `ExcludedOutputDeviceNamePatterns` | `[]` | Wildcard exclusion patterns for output devices |
+| `ExcludedInputDeviceNamePatterns` | `[]` | Wildcard exclusion patterns for microphones |
 
 Output and input devices can be excluded from their rotations with wildcard patterns (`*` matches any number of characters, `?` matches exactly one character):
 
@@ -128,13 +150,15 @@ Output and input devices can be excluded from their rotations with wildcard patt
 ]
 ```
 
-Command-line options such as `-OutputHotkey`, `-InputHotkey`, and `-NoTray` override the config for the current launch only. Old configs with `Hotkey` still work; that value is treated as the output hotkey.
+Command-line options such as `-OutputHotkey`, `-InputHotkey`, `-MuteInputHotkey`, and `-NoTray` override the config for the current launch only. Old configs with `Hotkey` or `ExcludedDeviceNamePatterns` remain supported.
 
-At startup the tool validates the config: hotkeys must not be empty or identical, `NotificationPosition` must be supported, and `NotificationDurationMs` must be at least `500`.
+Changes to `config.json` can be applied live without restarting via right-click on the tray icon -> `Konfiguration neu laden`.
+
+At startup and on reload the tool validates the config: hotkeys must not be empty or semantically identical (aliases like `Ctrl+Alt+A` vs. `Alt+Strg+A` are detected), `NotificationPosition` must be supported, and `NotificationDurationMs` must be at least `500`.
 
 ## Hotkeys
 
-Modifiers are combined with `+`.
+Modifiers are combined with `+`. Single digits (`0`–`9`) are automatically mapped to `D0`–`D9`.
 
 | Modifier | Alternatives |
 | --- | --- |
@@ -146,10 +170,11 @@ Modifiers are combined with `+`.
 Defaults and examples:
 
 ```text
-Ctrl+Alt+A = output
-Ctrl+Alt+M = microphone
-Ctrl+Alt+F8 = custom output hotkey
-Ctrl+Alt+F9 = custom microphone hotkey
+Ctrl+Alt+A   = output
+Ctrl+Alt+M   = microphone
+Ctrl+Alt+S   = toggle microphone mute (example for MuteInputHotkey)
+Ctrl+Alt+F8  = custom output hotkey
+Ctrl+Alt+1   = digit key hotkey
 ```
 
 If the hotkey is already used by Windows or another app, the tool shows a clear startup error:
@@ -158,7 +183,7 @@ If the hotkey is already used by Windows or another app, the tool shows a clear 
 Der Audioausgabe-Hotkey Ctrl+Alt+A ist bereits belegt. Bitte waehlen Sie eine andere Kombination.
 ```
 
-Choose another hotkey in `config.json` or pass one through `-OutputHotkey` or `-InputHotkey`.
+Choose another hotkey in `config.json` or pass one through `-OutputHotkey`, `-InputHotkey`, or `-MuteInputHotkey`.
 
 ## Startup
 
@@ -236,15 +261,14 @@ Developer note: switching uses `IPolicyConfig`, an undocumented Windows COM inte
 
 ## Tests
 
-The GitHub Actions pipeline runs on `windows-latest` and performs a smoke test:
+The GitHub Actions pipeline runs on `windows-latest` and performs a smoke test (both in `test.yml` and before every release in `release.yml`):
 
-- parses the PowerShell script
-- statically checks `config.json`, startup scripts, release workflow, and documentation
-- tests valid and invalid hotkey parsing
-- compiles the native C# code
-- verifies key entry points for hotkey registration, notification display, output switching, and microphone switching
-- builds a portable ZIP artifact
-- includes `VERSION.txt` in the ZIP
+- parses all PowerShell scripts
+- statically checks `config.json`, startup scripts, workflows, and documentation
+- tests valid and invalid hotkey parsing (including digits, alias collisions, and tooltip truncation)
+- compiles the native C# code and verifies device enumeration
+- tests portable install, update, config preservation, same-path guard, and uninstall
+- builds a portable ZIP artifact including `VERSION.txt` and `CHANGELOG.md`
 
 The test does not keep the background program running and does not change the runner's audio device.
 
@@ -260,22 +284,24 @@ That runner executes the Pester suite from `Tests/AudioSwitcher.Tests.ps1`.
 
 | File | Purpose |
 | --- | --- |
-| `AudioSwitcher.ps1` | Main script with hotkey listener and notification UI |
-| `AudioSwitcher.Native.cs` | Native Windows hotkey and CoreAudio interop code |
-| `Start-AudioSwitcher.bat` | Double-click launcher for Windows |
+| `AudioSwitcher.ps1` | Main script with hotkey listener, tray menu, live reload, and overlay UI |
+| `AudioSwitcher.Native.cs` | Native Windows hotkey, DWM, and CoreAudio interop code |
+| `Start-AudioSwitcher.bat` | Hidden double-click launcher for Windows (STA, no console window) |
 | `Install-Portable.ps1` | Copies the tool into a stable target folder for daily use |
-| `Uninstall-Portable.ps1` | Removes the portable installation and clears startup when present |
+| `Uninstall-Portable.ps1` | Removes the portable installation and clears its matching startup shortcut |
 | `config.json` | Default configuration |
 | `Install-Autostart.ps1` | Creates a Windows startup shortcut |
 | `Uninstall-Autostart.ps1` | Removes the startup shortcut |
 | `Assets/AudioSwitcher.ico` | Fixed icon used for tray and startup shortcut |
 | `README.md` | German documentation with quick guide |
 | `README.en.md` | English documentation |
+| `DOKUMENTATION.md` | Comprehensive project and operations documentation (German) |
+| `CHANGELOG.md` | Version history and release notes |
 | `VERSION.txt` | Version note for the portable ZIP |
 | `Tests/Test-AudioSwitcher.ps1` | CI-compatible test runner (invokes Pester) |
 | `Tests/AudioSwitcher.Tests.ps1` | Pester suite with smoke and lifecycle checks |
 | `.github/workflows/test.yml` | Tests the tool and builds a portable ZIP |
-| `.github/workflows/release.yml` | Builds and publishes release ZIPs |
+| `.github/workflows/release.yml` | Tests, builds, and publishes release ZIPs |
 
 ## Notes
 

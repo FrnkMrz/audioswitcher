@@ -8,6 +8,7 @@ Describe "AudioSwitcher repository smoke tests" {
         $script:configPath             = Join-Path $script:repoRoot "config.json"
         $script:readmePath             = Join-Path $script:repoRoot "README.md"
         $script:englishReadmePath      = Join-Path $script:repoRoot "README.en.md"
+        $script:changelogPath          = Join-Path $script:repoRoot "CHANGELOG.md"
         $script:versionPath            = Join-Path $script:repoRoot "VERSION.txt"
         $script:iconPath               = Join-Path $script:repoRoot "Assets/AudioSwitcher.ico"
         $script:gitignorePath          = Join-Path $script:repoRoot ".gitignore"
@@ -168,6 +169,7 @@ Describe "AudioSwitcher repository smoke tests" {
         $script:configContent = & $readRequiredFileContent -Path $script:configPath -Label "config.json"
         $script:readmeContent = & $readRequiredFileContent -Path $script:readmePath -Label "README.md"
         $script:englishReadmeContent = & $readRequiredFileContent -Path $script:englishReadmePath -Label "README.en.md"
+        $script:changelogContent = & $readRequiredFileContent -Path $script:changelogPath -Label "CHANGELOG.md"
         $script:versionContent = & $readRequiredFileContent -Path $script:versionPath -Label "VERSION.txt"
         $script:gitignoreContent = & $readRequiredFileContent -Path $script:gitignorePath -Label ".gitignore"
         $script:portableInstallContent = & $readRequiredFileContent -Path $script:portableInstallPath -Label "Install-Portable.ps1"
@@ -185,6 +187,7 @@ Describe "AudioSwitcher repository smoke tests" {
             $script:configPath,
             $script:readmePath,
             $script:englishReadmePath,
+            $script:changelogPath,
             $script:versionPath,
             $script:iconPath,
             $script:gitignorePath,
@@ -331,6 +334,7 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertMatch -Content $script:readmeContent -Pattern 'Uninstall-Portable\.ps1' -Message "German README should document the portable uninstaller."
         & $script:AssertMatch -Content $script:readmeContent -Pattern 'aktualisiert' -Message "German README should document update behavior."
         & $script:AssertMatch -Content $script:readmeContent -Pattern 'VERSION\.txt' -Message "German README should document the version file."
+        & $script:AssertMatch -Content $script:readmeContent -Pattern 'CHANGELOG\.md' -Message "German README should link the changelog."
 
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'Audio Switcher for Windows 11' -Message "English README title is missing."
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'Quick Start' -Message "English quick start is missing."
@@ -344,8 +348,13 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'Uninstall-Portable\.ps1' -Message "English README should document the portable uninstaller."
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'keeps the installation updated cleanly' -Message "English README should document update behavior."
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'VERSION\.txt' -Message "English README should document the version file."
+        & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'CHANGELOG\.md' -Message "English README should link the changelog."
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'not stored directly in the repository' -Message "English README should explain that ZIP artifacts are not committed."
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'README\.md' -Message "English README should link the German documentation."
+
+        $versionMatch = [System.Text.RegularExpressions.Regex]::Match($script:versionContent, '(\d+\.\d+\.\d+)')
+        & $script:AssertTrue ($versionMatch.Success) "VERSION.txt should contain a semantic version number."
+        & $script:AssertContains -Content $script:changelogContent -ExpectedText ("[" + $versionMatch.Groups[1].Value + "]") -Message "CHANGELOG.md should contain an entry for the current VERSION.txt version."
 
         & $script:AssertMatch -Content $script:gitignoreContent -Pattern 'AudioSwitcher\.zip' -Message ".gitignore should ignore the generated ZIP."
         & $script:AssertMatch -Content $script:gitignoreContent -Pattern '\*\.log' -Message ".gitignore should ignore local logs."
@@ -353,6 +362,7 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertMatch -Content $script:gitignoreContent -Pattern '\*\.icloud' -Message ".gitignore should ignore iCloud placeholder files."
 
         & $script:AssertMatch -Content $script:testWorkflowContent -Pattern 'VERSION\.txt' -Message "Test ZIP should include VERSION.txt."
+        & $script:AssertMatch -Content $script:testWorkflowContent -Pattern 'CHANGELOG\.md' -Message "Test ZIP should include CHANGELOG.md."
         & $script:AssertMatch -Content $script:testWorkflowContent -Pattern 'Assets' -Message "Test ZIP should include the Assets folder."
         & $script:AssertMatch -Content $script:testWorkflowContent -Pattern 'Uninstall-Portable\.ps1' -Message "Test ZIP should include the portable uninstaller."
 
@@ -361,6 +371,7 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'Assets' -Message "Release ZIP should include the Assets folder."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'Uninstall-Portable\.ps1' -Message "Release ZIP should include the portable uninstaller."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'README\.en\.md' -Message "Release ZIP should include English documentation."
+        & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'CHANGELOG\.md' -Message "Release ZIP should include CHANGELOG.md."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'VERSION\.txt' -Message "Release ZIP should include VERSION.txt."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'actions/upload-artifact@v4' -Message "Release workflow should upload the ZIP artifact."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'softprops/action-gh-release@v2' -Message "Release workflow should publish tagged releases."

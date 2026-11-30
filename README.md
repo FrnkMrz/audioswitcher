@@ -8,15 +8,18 @@ English documentation: [README.en.md](README.en.md)
 
 Ausfuehrliche Projektdokumentation: [DOKUMENTATION.md](DOKUMENTATION.md)
 
+Aenderungshistorie: [CHANGELOG.md](CHANGELOG.md)
+
 ## Deutscher Quickguide
 
-1. ZIP aus GitHub Actions herunterladen oder Repository klonen.
+1. ZIP aus GitHub Releases oder GitHub Actions herunterladen oder Repository klonen.
 2. Ordner auf dem Windows-11-Laptop entpacken bzw. oeffnen.
-3. `Start-AudioSwitcher.bat` doppelklicken.
-4. Mit `Ctrl+Alt+A` zum naechsten aktiven Ausgabegeraet wechseln.
+3. `Start-AudioSwitcher.bat` doppelklicken (startet lautlos im Hintergrund ohne offenes Konsolenfenster).
+4. Mit `Ctrl+Alt+A` (oder per Linksklick aufs Tray-Symbol) zum naechsten aktiven Ausgabegeraet wechseln.
 5. Mit `Ctrl+Alt+M` zum naechsten aktiven Mikrofon wechseln.
-6. Nach jedem Tastendruck zeigt eine kleine Einblendung das neue aktuelle Geraet.
-7. Rechtsklick auf das Tray-Symbol fuer `Ausgabe wechseln`, `Mikrofon wechseln` oder `Beenden`.
+6. Optional `MuteInputHotkey` in `config.json` setzen, um das Standard-Mikrofon per Hotkey stummzuschalten.
+7. Nach jedem Wechsel zeigt eine moderne Windows-11-Einblendung (ohne Fokus-Klau) das neue Geraet samt Lautstaerke.
+8. Rechtsklick auf das Tray-Symbol fuer `Ausgabe wechseln`, `Mikrofon wechseln`, `Mikrofon stummschalten`, direkte Geraeteauswahl (`Ausgabegeraet waehlen` / `Mikrofon waehlen`), `Konfiguration oeffnen`, `Konfiguration neu laden` oder `Beenden`.
 
 Empfohlener Ablageort fuer den dauerhaften Einsatz:
 
@@ -61,20 +64,21 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Uninstall-Autostart.ps
 
 ## Highlights
 
-- kein Administratorrecht notwendig
+- kein Administratorrecht notwendig (laeuft vollstaendig im Benutzerkontext)
 - keine Installation, keine externen Tools
-- globaler, frei waehlbarer Hotkey
-- zyklischer Wechsel durch alle aktiven Ausgabegeraete
-- eigener Hotkey fuer aktive Mikrofone und Aufnahmegeraete
-- setzt Standardgeraet fuer Konsole, Multimedia und Kommunikation
-- zeigt nach jedem Wechsel kurz das aktuell aktive Ausgabe- oder Eingabegeraet an
-- kann bestimmte Ausgabe- und Eingabegeraete per Namensmuster auslassen
-- laeuft im Hintergrund mit Tray-Symbol und direkten Wechselaktionen
+- globale, frei waehlbare Hotkeys fuer Ausgabe, Mikrofon und optionales Mikrofon-Mute
+- zyklischer Wechsel durch alle aktiven Ausgabegeraete und Mikrofone in deterministischer Reihenfolge
+- direkte Geraeteauswahl ueber dynamische Tray-Untermenues (mit Haekchen beim aktiven Geraet) sowie Linksklick-Wechsel aufs Tray-Symbol
+- setzt Standardgeraet fuer Konsole, Multimedia und optional Kommunikation (`SwitchCommunicationsRole`)
+- entstummt die Audioausgabe beim Wechsel optional automatisch (`UnmuteOnSwitch`)
+- modernes Windows-11-Overlay mit nativen abgerundeten Ecken, Lautstaerkeanzeige und ohne Fokus-Klau (`ShowWithoutActivation`)
+- `config.json` direkt aus dem Tray oeffnen und ohne Neustart live neu laden
+- kann bestimmte Ausgabe- und Eingabegeraete per Wildcard-Namensmuster auslassen
+- Single-Instance-Schutz (verhindert versehentliches Doppelstarten)
 - nutzt ein festes Audio-Switcher-Icon fuer Tray und Autostart-Verknuepfung
-- zeigt ein aufgeraeumtes Tray-Menue mit sichtbaren aktiven Hotkeys
 - kann aktive Ausgabe- und Eingabegeraete mit `-ListDevices` anzeigen
-- portabel als PowerShell-Skript plus optionaler Startdatei
-- Release-ZIP wird durch GitHub Actions gebaut
+- startet per `Start-AudioSwitcher.bat` und Autostart lautlos ohne offenes Konsolenfenster
+- Release-ZIP wird nach bestandenen Windows-Smoke-Tests durch GitHub Actions gebaut
 
 ## Schnellstart
 
@@ -91,32 +95,33 @@ Standard-Hotkeys:
 ```text
 Ctrl+Alt+A = Audioausgabe wechseln
 Ctrl+Alt+M = Mikrofon wechseln
+(optional in config.json: MuteInputHotkey, z. B. Ctrl+Alt+S = Mikrofon stummschalten)
 ```
 
-Nach jedem Tastendruck wird das naechste aktive Geraet als Standard gesetzt und kurz unten rechts eingeblendet.
+Nach jedem Tastendruck wird das naechste aktive Geraet als Standard gesetzt und kurz unten rechts eingeblendet (inkl. Lautstaerke in Prozent).
 
 ## Direkt per PowerShell starten
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1
+powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1
 ```
 
 Mit eigenen Hotkeys:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -OutputHotkey "Ctrl+Alt+F8" -InputHotkey "Ctrl+Alt+F9"
+powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -OutputHotkey "Ctrl+Alt+F8" -InputHotkey "Ctrl+Alt+F9" -MuteInputHotkey "Ctrl+Alt+F10"
 ```
 
 Ohne Tray-Symbol:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -NoTray
+powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -NoTray
 ```
 
 Aktive Ausgabe- und Eingabegeraete anzeigen:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -ListDevices
+powershell.exe -STA -NoProfile -ExecutionPolicy Bypass -File .\AudioSwitcher.ps1 -ListDevices
 ```
 
 ## Konfiguration
@@ -127,7 +132,11 @@ Die Datei `config.json` steuert die Standardwerte:
 {
   "OutputHotkey": "Ctrl+Alt+A",
   "InputHotkey": "Ctrl+Alt+M",
+  "MuteInputHotkey": "",
   "ShowTray": true,
+  "ShowBalloonTip": false,
+  "UnmuteOnSwitch": true,
+  "SwitchCommunicationsRole": true,
   "NotificationDurationMs": 1800,
   "NotificationPosition": "BottomRight",
   "ExcludedOutputDeviceNamePatterns": [],
@@ -135,7 +144,19 @@ Die Datei `config.json` steuert die Standardwerte:
 }
 ```
 
-`NotificationPosition` akzeptiert `BottomRight`, `BottomLeft`, `TopRight` und `TopLeft`.
+| Feld | Standard | Bedeutung |
+| --- | --- | --- |
+| `OutputHotkey` | `"Ctrl+Alt+A"` | Globaler Hotkey fuer Ausgabegeraet-Wechsel |
+| `InputHotkey` | `"Ctrl+Alt+M"` | Globaler Hotkey fuer Mikrofon-Wechsel |
+| `MuteInputHotkey` | `""` | Optionaler Hotkey zum Stummschalten/Aktivieren des Standard-Mikrofons (leer = deaktiviert) |
+| `ShowTray` | `true` | Tray-Symbol und Kontextmenue anzeigen |
+| `ShowBalloonTip` | `false` | Zusaetzliche Windows-Tray-Balloon-Benachrichtigung neben dem Overlay |
+| `UnmuteOnSwitch` | `true` | Ausgabegeraet nach dem Wechsel automatisch entstummen |
+| `SwitchCommunicationsRole` | `true` | Auch die Kommunikationsrolle (`eCommunications`, z. B. fuer Calls) mit umschalten |
+| `NotificationDurationMs` | `1800` | Anzeigedauer des Overlays in Millisekunden (Minimum: `500`) |
+| `NotificationPosition` | `"BottomRight"` | Position: `BottomRight`, `BottomLeft`, `TopRight` oder `TopLeft` |
+| `ExcludedOutputDeviceNamePatterns` | `[]` | Wildcard-Ausschlussmuster fuer Ausgabegeraete |
+| `ExcludedInputDeviceNamePatterns` | `[]` | Wildcard-Ausschlussmuster fuer Mikrofone |
 
 Geraete koennen getrennt fuer Ausgabe und Eingabe mit Wildcards aus der Rotation genommen werden (`*` steht fuer beliebig viele Zeichen, `?` fuer genau ein Zeichen):
 
@@ -149,13 +170,15 @@ Geraete koennen getrennt fuer Ausgabe und Eingabe mit Wildcards aus der Rotation
 ]
 ```
 
-Kommandozeilenwerte wie `-OutputHotkey`, `-InputHotkey` und `-NoTray` ueberschreiben die Config fuer diesen Start. Alte Configs mit `Hotkey` funktionieren weiter; dieser Wert wird als Ausgabe-Hotkey gelesen.
+Kommandozeilenwerte wie `-OutputHotkey`, `-InputHotkey`, `-MuteInputHotkey` und `-NoTray` ueberschreiben die Config fuer diesen Start. Alte Configs mit `Hotkey` oder `ExcludedDeviceNamePatterns` funktionieren weiter.
 
-Beim Start prueft das Tool die Config: Hotkeys duerfen nicht leer oder identisch sein, `NotificationPosition` muss gueltig sein und `NotificationDurationMs` muss mindestens `500` betragen.
+Aenderungen an `config.json` koennen im laufenden Betrieb ueber Rechtsklick auf das Tray-Symbol -> `Konfiguration neu laden` uebernommen werden.
+
+Beim Start und beim Neuladen prueft das Tool die Config: Hotkeys duerfen nicht leer oder semantisch identisch sein (auch Aliase wie `Ctrl+Alt+A` vs. `Alt+Strg+A` werden erkannt), `NotificationPosition` muss gueltig sein und `NotificationDurationMs` muss mindestens `500` betragen.
 
 ## Hotkeys
 
-Modifier werden mit `+` kombiniert.
+Modifier werden mit `+` kombiniert. Ziffern (`0`–`9`) werden automatisch auf `D0`–`D9` abgebildet.
 
 | Modifier | Alternativen |
 | --- | --- |
@@ -167,10 +190,11 @@ Modifier werden mit `+` kombiniert.
 Standard und Beispiele:
 
 ```text
-Ctrl+Alt+A = Ausgabe
-Ctrl+Alt+M = Mikrofon
-Ctrl+Alt+F8 = eigener Ausgabe-Hotkey
-Ctrl+Alt+F9 = eigener Mikrofon-Hotkey
+Ctrl+Alt+A   = Ausgabe wechseln
+Ctrl+Alt+M   = Mikrofon wechseln
+Ctrl+Alt+S   = Mikrofon stummschalten (Beispiel fuer MuteInputHotkey)
+Ctrl+Alt+F8  = eigener Ausgabe-Hotkey
+Ctrl+Alt+1   = Zifferntaste als Hotkey
 ```
 
 Wenn ein Hotkey schon von Windows oder einem anderen Programm belegt ist, meldet das Skript beim Start:
@@ -179,7 +203,7 @@ Wenn ein Hotkey schon von Windows oder einem anderen Programm belegt ist, meldet
 Der Audioausgabe-Hotkey Ctrl+Alt+A ist bereits belegt. Bitte waehlen Sie eine andere Kombination.
 ```
 
-Waehle dann in `config.json` oder per `-OutputHotkey` bzw. `-InputHotkey` eine andere Kombination.
+Waehle dann in `config.json` oder per `-OutputHotkey`, `-InputHotkey` bzw. `-MuteInputHotkey` eine andere Kombination.
 
 ## Autostart
 
@@ -243,37 +267,34 @@ Fuer eine saubere portable Installation sollte der komplette Ordner dauerhaft an
 
 ## Beenden
 
-Rechtsklick auf das Tray-Symbol und `Beenden` waehlen. Alternativ kann das PowerShell-Fenster geschlossen werden.
+Rechtsklick auf das Tray-Symbol und `Beenden` waehlen.
 
-Im Tray-Menue kannst du auch ohne Tastenkombination direkt `Ausgabe wechseln` oder `Mikrofon wechseln` ausloesen.
+Im Tray-Menue stehen ausserdem `Ausgabe wechseln`, `Mikrofon wechseln`, `Mikrofon stummschalten`, die direkten Geraetelisten (`Ausgabegeraet waehlen` / `Mikrofon waehlen`) sowie `Konfiguration oeffnen` und `Konfiguration neu laden` bereit. Ein Linksklick auf das Tray-Symbol wechselt direkt die Audioausgabe.
 
 ## Wie es funktioniert
 
 Das Skript verwendet lokale Windows-CoreAudio-Schnittstellen:
 
-1. aktive Wiedergabe- oder Aufnahmegeraete abrufen
+1. aktive Wiedergabe- oder Aufnahmegeraete abrufen und alphabetisch sortieren
 2. aktuelles Standardgeraet erkennen
-3. naechstes Geraet in der Liste bestimmen
-4. neues Standardgeraet fuer alle relevanten Audio-Rollen setzen
+3. naechstes Geraet in der gefilterten Liste bestimmen (oder direkt im Tray ausgewaehltes Geraet uebernehmen)
+4. neues Standardgeraet fuer alle relevanten Audio-Rollen setzen und optional entstummen
 5. am Listenende wieder beim ersten Geraet anfangen
 
-Windows stellt fuer das Setzen des Standard-Audiogeraets keine offizielle PowerShell-Cmdlet-Schnittstelle bereit. Deshalb nutzt das Skript die vorhandene Windows-COM/CoreAudio-API direkt aus PowerShell heraus. Das funktioniert unter normalen Benutzerrechten.
+Windows stellt fuer das Setzen des Standard-Audiogeraets keine offizielle PowerShell-Cmdlet-Schnittstelle bereit. Deshalb nutzt das Skript die vorhandene Windows-COM/CoreAudio-API direkt aus PowerShell heraus. Das funktioniert vollstaendig unter normalen Benutzerrechten (ohne Administratorrechte).
 
 Hinweis fuer Entwickler: Das Umschalten nutzt `IPolicyConfig`, eine undokumentierte Windows-COM-Schnittstelle. Sie funktioniert unter Windows 10 und 11 stabil, kann aber bei zukuenftigen Windows-Versionen ein Breaking-Point sein.
 
 ## Tests
 
-Die GitHub-Actions-Pipeline laeuft auf `windows-latest` und fuehrt einen Smoke-Test aus:
+Die GitHub-Actions-Pipeline laeuft auf `windows-latest` und fuehrt einen Smoke-Test aus (sowohl in `test.yml` als auch vor jedem Release in `release.yml`):
 
-- PowerShell-Syntax wird geparst
-- `config.json`, Autostart-Skripte und Release-Workflow werden statisch geprueft
-- deutsche und englische Dokumentation werden statisch geprueft
-- Hotkey-Parsing wird mit gueltigen und ungueltigen Kombinationen getestet
-- der native C#-Code wird kompiliert
-- die Windows-API-Typen werden kompiliert
-- wichtige Einstiegspunkte wie Hotkey-Registrierung, Anzeige, Ausgabe-Umschaltung und Mikrofon-Umschaltung werden statisch geprueft
-- danach wird ein portables ZIP-Artefakt gebaut
-- das ZIP enthaelt `VERSION.txt`
+- PowerShell-Syntax aller Skripte wird geparst
+- `config.json`, Autostart-Skripte, Workflows und Dokumentation werden statisch geprueft
+- Hotkey-Parsing (inkl. Ziffern und Alias-Kollisionen) und Tooltip-Kuerzung werden getestet
+- der native C#-Code wird kompiliert und die Geraete-Enumeration geprueft
+- portable Installation, Update, Config-Erhalt, Same-Path-Schutz und Deinstallation werden getestet
+- danach wird ein portables ZIP-Artefakt gebaut (inkl. `VERSION.txt` und `CHANGELOG.md`)
 
 Der Test startet das Hintergrundprogramm nicht dauerhaft und aendert kein Audiogeraet auf dem Runner.
 
@@ -289,22 +310,24 @@ Der Runner startet eine Pester-Suite aus `Tests/AudioSwitcher.Tests.ps1`.
 
 | Datei | Zweck |
 | --- | --- |
-| `AudioSwitcher.ps1` | Hauptskript mit Hotkey-Listener und Audio-Umschaltung |
-| `AudioSwitcher.Native.cs` | Native Windows-Hotkey- und CoreAudio-Typen |
-| `Start-AudioSwitcher.bat` | Doppelklick-Starter fuer Windows |
+| `AudioSwitcher.ps1` | Hauptskript mit Hotkey-Listener, Tray-Menue, Live-Reload und Overlay |
+| `AudioSwitcher.Native.cs` | Native Windows-Hotkey-, DWM- und CoreAudio-Typen |
+| `Start-AudioSwitcher.bat` | Versteckter Doppelklick-Starter fuer Windows (STA, ohne Konsolenfenster) |
 | `Install-Portable.ps1` | Kopiert das Tool in einen stabilen Zielordner fuer den Dauerbetrieb |
-| `Uninstall-Portable.ps1` | Entfernt die portable Installation und loest optional den Autostart |
-| `config.json` | Standard-Konfiguration fuer Hotkey, Anzeige und ausgeschlossene Geraete |
+| `Uninstall-Portable.ps1` | Entfernt die portable Installation und bereinigt den zugehoerigen Autostart |
+| `config.json` | Standard-Konfiguration fuer Hotkeys, Anzeige, Rollen und Ausschluesse |
 | `Install-Autostart.ps1` | Erstellt eine Windows-Autostart-Verknuepfung |
 | `Uninstall-Autostart.ps1` | Entfernt die Windows-Autostart-Verknuepfung |
 | `Assets/AudioSwitcher.ico` | Festes Icon fuer Tray und Autostart-Verknuepfung |
 | `README.md` | Deutsche Dokumentation mit Quickguide |
 | `README.en.md` | Englische Dokumentation |
+| `DOKUMENTATION.md` | Ausfuehrliche technische und Betriebs-Dokumentation |
+| `CHANGELOG.md` | Aenderungshistorie pro Version |
 | `VERSION.txt` | Versionshinweis fuer das portable ZIP |
 | `Tests/Test-AudioSwitcher.ps1` | CI-kompatibler Test-Runner (startet Pester) |
 | `Tests/AudioSwitcher.Tests.ps1` | Pester-Suite mit Smoke- und Lifecycle-Tests |
 | `.github/workflows/test.yml` | Testet das Tool und baut ein portables ZIP |
-| `.github/workflows/release.yml` | Baut und veroeffentlicht ein Release-ZIP |
+| `.github/workflows/release.yml` | Testet, baut und veroeffentlicht ein Release-ZIP |
 
 ## Hinweise
 

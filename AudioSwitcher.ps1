@@ -703,6 +703,7 @@ function Update-TrayDeviceSubMenu {
 
 function Invoke-AudioSwitcherReloadConfig {
     $previousConfig = $script:config
+    $hotkeysCleared = $false
     try {
         $newConfig = Get-AudioSwitcherConfig
         if ($script:cliOutputHotkey) {
@@ -733,6 +734,7 @@ function Invoke-AudioSwitcherReloadConfig {
             $script:muteInputWindow.Dispose()
             $script:muteInputWindow = $null
         }
+        $hotkeysCleared = $true
 
         $script:outputWindow = New-AudioSwitcherHotkeyWindow -Label "Audioausgabe" -HotkeyText $script:config.OutputHotkey -Id 41011 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
         $script:outputWindow.add_Switched($script:switchHandler)
@@ -754,28 +756,41 @@ function Invoke-AudioSwitcherReloadConfig {
         $script:config = $previousConfig
         Apply-AudioSwitcherNativeSettings
 
-        if (-not $script:outputWindow) {
+        if ($hotkeysCleared) {
+            if ($script:outputWindow) {
+                $script:outputWindow.Dispose()
+                $script:outputWindow = $null
+            }
+            if ($script:inputWindow) {
+                $script:inputWindow.Dispose()
+                $script:inputWindow = $null
+            }
+            if ($script:muteInputWindow) {
+                $script:muteInputWindow.Dispose()
+                $script:muteInputWindow = $null
+            }
+
             try {
                 $script:outputWindow = New-AudioSwitcherHotkeyWindow -Label "Audioausgabe" -HotkeyText $script:config.OutputHotkey -Id 41011 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Output)
                 $script:outputWindow.add_Switched($script:switchHandler)
             }
             catch {
             }
-        }
-        if (-not $script:inputWindow) {
+
             try {
                 $script:inputWindow = New-AudioSwitcherHotkeyWindow -Label "Mikrofon" -HotkeyText $script:config.InputHotkey -Id 41012 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::Input)
                 $script:inputWindow.add_Switched($script:switchHandler)
             }
             catch {
             }
-        }
-        if ((-not $script:muteInputWindow) -and (-not [string]::IsNullOrWhiteSpace($script:config.MuteInputHotkey))) {
-            try {
-                $script:muteInputWindow = New-AudioSwitcherHotkeyWindow -Label "Mikrofon-Mute" -HotkeyText $script:config.MuteInputHotkey -Id 41013 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::InputMuteToggle)
-                $script:muteInputWindow.add_Switched($script:switchHandler)
-            }
-            catch {
+
+            if (-not [string]::IsNullOrWhiteSpace($script:config.MuteInputHotkey)) {
+                try {
+                    $script:muteInputWindow = New-AudioSwitcherHotkeyWindow -Label "Mikrofon-Mute" -HotkeyText $script:config.MuteInputHotkey -Id 41013 -DeviceKind ([PortableAudioSwitcher.AudioDeviceKind]::InputMuteToggle)
+                    $script:muteInputWindow.add_Switched($script:switchHandler)
+                }
+                catch {
+                }
             }
         }
 

@@ -71,6 +71,7 @@ jobs:
             "Uninstall-Autostart.ps1",
             "README.md",
             "README.en.md",
+            "CHANGELOG.md",
             "VERSION.txt",
             "LICENSE"
           )
