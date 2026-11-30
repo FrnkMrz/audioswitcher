@@ -42,6 +42,7 @@ function Get-ManagedRelativePaths {
         "Uninstall-Autostart.ps1",
         "README.md",
         "README.en.md",
+        "CHANGELOG.md",
         "VERSION.txt",
         "LICENSE",
         "config.json",
@@ -106,6 +107,7 @@ $itemsToCopy = @(
     "Uninstall-Autostart.ps1",
     "README.md",
     "README.en.md",
+    "CHANGELOG.md",
     "VERSION.txt",
     "LICENSE"
 )

@@ -8,6 +8,7 @@ Describe "AudioSwitcher repository smoke tests" {
         $script:configPath             = Join-Path $script:repoRoot "config.json"
         $script:readmePath             = Join-Path $script:repoRoot "README.md"
         $script:englishReadmePath      = Join-Path $script:repoRoot "README.en.md"
+        $script:changelogPath          = Join-Path $script:repoRoot "CHANGELOG.md"
         $script:versionPath            = Join-Path $script:repoRoot "VERSION.txt"
         $script:iconPath               = Join-Path $script:repoRoot "Assets/AudioSwitcher.ico"
         $script:gitignorePath          = Join-Path $script:repoRoot ".gitignore"
@@ -168,6 +169,7 @@ Describe "AudioSwitcher repository smoke tests" {
         $script:configContent = & $readRequiredFileContent -Path $script:configPath -Label "config.json"
         $script:readmeContent = & $readRequiredFileContent -Path $script:readmePath -Label "README.md"
         $script:englishReadmeContent = & $readRequiredFileContent -Path $script:englishReadmePath -Label "README.en.md"
+        $script:changelogContent = & $readRequiredFileContent -Path $script:changelogPath -Label "CHANGELOG.md"
         $script:versionContent = & $readRequiredFileContent -Path $script:versionPath -Label "VERSION.txt"
         $script:gitignoreContent = & $readRequiredFileContent -Path $script:gitignorePath -Label ".gitignore"
         $script:portableInstallContent = & $readRequiredFileContent -Path $script:portableInstallPath -Label "Install-Portable.ps1"
@@ -185,6 +187,7 @@ Describe "AudioSwitcher repository smoke tests" {
             $script:configPath,
             $script:readmePath,
             $script:englishReadmePath,
+            $script:changelogPath,
             $script:versionPath,
             $script:iconPath,
             $script:gitignorePath,
@@ -244,6 +247,14 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertMatch -Content $script:scriptContent -Pattern 'Format-TrayTooltipText' -Message "Tray tooltip text should be safely truncated."
         & $script:AssertMatch -Content $script:scriptContent -Pattern 'PortableAudioSwitcher_SingleInstance' -Message "Single-instance mutex guard is missing."
         & $script:AssertMatch -Content $script:scriptContent -Pattern 'ShowBalloonTip' -Message "Optional balloon tip setting is missing."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'MuteInputHotkey' -Message "Optional microphone mute hotkey setting is missing."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'UnmuteOnSwitch' -Message "Configurable UnmuteOnSwitch setting is missing."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'SwitchCommunicationsRole' -Message "Configurable SwitchCommunicationsRole setting is missing."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'Ausgabegeraet waehlen' -Message "Tray direct output device submenu is missing."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'Mikrofon waehlen' -Message "Tray direct input device submenu is missing."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'Konfiguration neu laden' -Message "Tray live config reload action is missing."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'Konfiguration oeffnen' -Message "Tray open config action is missing."
+        & $script:AssertMatch -Content $script:scriptContent -Pattern 'Mikrofon stummschalten' -Message "Tray microphone mute toggle action is missing."
     }
 
     It "contains required native and packaging features" {
@@ -251,9 +262,16 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'MOD_NOREPEAT' -Message "Hotkey repeat suppression is missing."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'ShowWithoutActivation' -Message "NotificationForm should not steal focus."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'WS_EX_NOACTIVATE' -Message "NotificationForm should set WS_EX_NOACTIVATE."
+        & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'DwmSetWindowAttribute' -Message "NotificationForm should request Windows 11 rounded corners."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'AudioDeviceKind' -Message "Hotkey window should know whether it controls output or input."
+        & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'InputMuteToggle' -Message "AudioDeviceKind should support microphone mute toggling."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'SwitchOutputToNext' -Message "Output switching entry point is missing."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'SwitchInputToNext' -Message "Input switching entry point is missing."
+        & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'SelectOutputDevice' -Message "Direct output device selection entry point is missing."
+        & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'SelectInputDevice' -Message "Direct input device selection entry point is missing."
+        & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'ToggleInputMute' -Message "Microphone mute toggle entry point is missing."
+        & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'GetOutputDevices' -Message "Detailed output device listing entry point is missing."
+        & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'GetInputDevices' -Message "Detailed input device listing entry point is missing."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'ListOutputDevices' -Message "Output device listing entry point is missing."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'ListInputDevices' -Message "Input device listing entry point is missing."
         & $script:AssertMatch -Content $script:nativeTypeContent -Pattern 'IAudioEndpointVolume' -Message "Output switching should be able to unmute the selected endpoint."
@@ -270,8 +288,11 @@ Describe "AudioSwitcher repository smoke tests" {
         $config = $script:configContent | ConvertFrom-Json
         & $script:AssertTrue ($config.OutputHotkey -eq "Ctrl+Alt+A") "config.json default output hotkey is incorrect."
         & $script:AssertTrue ($config.InputHotkey -eq "Ctrl+Alt+M") "config.json default input hotkey is incorrect."
+        & $script:AssertTrue ($config.MuteInputHotkey -eq "") "config.json default mute input hotkey should be empty (opt-in)."
         & $script:AssertTrue ($config.ShowTray -eq $true) "config.json should enable tray by default."
         & $script:AssertTrue ($config.ShowBalloonTip -eq $false) "config.json should disable duplicate balloon tips by default."
+        & $script:AssertTrue ($config.UnmuteOnSwitch -eq $true) "config.json should enable UnmuteOnSwitch by default."
+        & $script:AssertTrue ($config.SwitchCommunicationsRole -eq $true) "config.json should enable SwitchCommunicationsRole by default."
         & $script:AssertTrue ($config.NotificationDurationMs -ge 500) "config.json notification duration is too low."
         & $script:AssertTrue ($config.NotificationPosition -eq "BottomRight") "config.json notification position is incorrect."
         & $script:AssertTrue (($config.PSObject.Properties.Name -contains "ExcludedOutputDeviceNamePatterns")) "config.json output excluded device list is missing."
@@ -313,6 +334,7 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertMatch -Content $script:readmeContent -Pattern 'Uninstall-Portable\.ps1' -Message "German README should document the portable uninstaller."
         & $script:AssertMatch -Content $script:readmeContent -Pattern 'aktualisiert' -Message "German README should document update behavior."
         & $script:AssertMatch -Content $script:readmeContent -Pattern 'VERSION\.txt' -Message "German README should document the version file."
+        & $script:AssertMatch -Content $script:readmeContent -Pattern 'CHANGELOG\.md' -Message "German README should link the changelog."
 
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'Audio Switcher for Windows 11' -Message "English README title is missing."
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'Quick Start' -Message "English quick start is missing."
@@ -326,8 +348,13 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'Uninstall-Portable\.ps1' -Message "English README should document the portable uninstaller."
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'keeps the installation updated cleanly' -Message "English README should document update behavior."
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'VERSION\.txt' -Message "English README should document the version file."
+        & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'CHANGELOG\.md' -Message "English README should link the changelog."
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'not stored directly in the repository' -Message "English README should explain that ZIP artifacts are not committed."
         & $script:AssertMatch -Content $script:englishReadmeContent -Pattern 'README\.md' -Message "English README should link the German documentation."
+
+        $versionMatch = [System.Text.RegularExpressions.Regex]::Match($script:versionContent, '(\d+\.\d+\.\d+)')
+        & $script:AssertTrue ($versionMatch.Success) "VERSION.txt should contain a semantic version number."
+        & $script:AssertContains -Content $script:changelogContent -ExpectedText ("[" + $versionMatch.Groups[1].Value + "]") -Message "CHANGELOG.md should contain an entry for the current VERSION.txt version."
 
         & $script:AssertMatch -Content $script:gitignoreContent -Pattern 'AudioSwitcher\.zip' -Message ".gitignore should ignore the generated ZIP."
         & $script:AssertMatch -Content $script:gitignoreContent -Pattern '\*\.log' -Message ".gitignore should ignore local logs."
@@ -335,13 +362,16 @@ Describe "AudioSwitcher repository smoke tests" {
         & $script:AssertMatch -Content $script:gitignoreContent -Pattern '\*\.icloud' -Message ".gitignore should ignore iCloud placeholder files."
 
         & $script:AssertMatch -Content $script:testWorkflowContent -Pattern 'VERSION\.txt' -Message "Test ZIP should include VERSION.txt."
+        & $script:AssertMatch -Content $script:testWorkflowContent -Pattern 'CHANGELOG\.md' -Message "Test ZIP should include CHANGELOG.md."
         & $script:AssertMatch -Content $script:testWorkflowContent -Pattern 'Assets' -Message "Test ZIP should include the Assets folder."
         & $script:AssertMatch -Content $script:testWorkflowContent -Pattern 'Uninstall-Portable\.ps1' -Message "Test ZIP should include the portable uninstaller."
 
+        & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'Test-AudioSwitcher\.ps1' -Message "Release workflow should run smoke tests before packaging."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'Compress-Archive' -Message "Release workflow should build a ZIP file."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'Assets' -Message "Release ZIP should include the Assets folder."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'Uninstall-Portable\.ps1' -Message "Release ZIP should include the portable uninstaller."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'README\.en\.md' -Message "Release ZIP should include English documentation."
+        & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'CHANGELOG\.md' -Message "Release ZIP should include CHANGELOG.md."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'VERSION\.txt' -Message "Release ZIP should include VERSION.txt."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'actions/upload-artifact@v4' -Message "Release workflow should upload the ZIP artifact."
         & $script:AssertMatch -Content $script:releaseWorkflowContent -Pattern 'softprops/action-gh-release@v2' -Message "Release workflow should publish tagged releases."
@@ -353,15 +383,20 @@ Describe "AudioSwitcher repository smoke tests" {
         Add-Type -ReferencedAssemblies (& $script:ResolveWindowsFormsReferences) -Path $script:nativeTypePath
 
         [void][PortableAudioSwitcher.AudioSwitcher]
+        [void][PortableAudioSwitcher.AudioDeviceInfo]
         [void][PortableAudioSwitcher.HotkeyWindow]
         [void][PortableAudioSwitcher.NotificationForm]
         [void][PortableAudioSwitcher.NativeMethods]
 
         $outputDevices = [PortableAudioSwitcher.AudioSwitcher]::ListOutputDevices()
         $inputDevices = [PortableAudioSwitcher.AudioSwitcher]::ListInputDevices()
+        $detailedOutputs = [PortableAudioSwitcher.AudioSwitcher]::GetOutputDevices(@())
+        $detailedInputs = [PortableAudioSwitcher.AudioSwitcher]::GetInputDevices(@())
 
         & $script:AssertTrue ($null -ne $outputDevices) "Output device enumeration returned null."
         & $script:AssertTrue ($null -ne $inputDevices) "Input device enumeration returned null."
+        & $script:AssertTrue ($null -ne $detailedOutputs) "Detailed output device enumeration returned null."
+        & $script:AssertTrue ($null -ne $detailedInputs) "Detailed input device enumeration returned null."
     }
 
     It "parses hotkeys from ConvertTo-HotkeyParts and validates config helpers" {
@@ -451,12 +486,27 @@ $($assertConfigAst.Extent.Text)
 Assert-AudioSwitcherConfig
 "@)
         & $script:AssertThrows { & $duplicateAliasTest } "Semantically identical hotkeys (Ctrl+Alt+A vs Alt+Strg+A) should be rejected."
+
+        $muteCollisionTest = [scriptblock]::Create(@"
+$($hotkeyFunctionAst.Extent.Text)
+$($assertConfigAst.Extent.Text)
+`$script:config = [pscustomobject]@{
+    OutputHotkey = "Ctrl+Alt+A"
+    InputHotkey = "Ctrl+Alt+M"
+    MuteInputHotkey = "Alt+Strg+M"
+    NotificationPosition = "BottomRight"
+    NotificationDurationMs = 1800
+}
+Assert-AudioSwitcherConfig
+"@)
+        & $script:AssertThrows { & $muteCollisionTest } "MuteInputHotkey colliding with InputHotkey should be rejected."
     }
 
     It "parses helper scripts and validates launcher" {
         $launcherContent = Get-Content -LiteralPath $script:launcherPath -Raw
         & $script:AssertMatch -Content $launcherContent -Pattern 'AudioSwitcher\.ps1' -Message "Launcher does not call AudioSwitcher.ps1."
         & $script:AssertMatch -Content $launcherContent -Pattern 'ExecutionPolicy Bypass' -Message "Launcher does not bypass local execution policy for portable start."
+        & $script:AssertMatch -Content $launcherContent -Pattern '-WindowStyle Hidden' -Message "Launcher should start PowerShell hidden without leaving a console window open."
 
         & $script:AssertScriptParses -Content $script:portableInstallContent -Label "Install-Portable.ps1"
         & $script:AssertScriptParses -Content $script:portableUninstallContent -Label "Uninstall-Portable.ps1"

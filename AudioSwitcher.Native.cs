@@ -8,8 +8,31 @@ namespace PortableAudioSwitcher
 {
     public static class NativeMethods
     {
+        private const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+        private const int DWMWCP_ROUND = 2;
+
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool DestroyIcon(IntPtr hIcon);
+
+        [DllImport("dwmapi.dll", PreserveSig = true)]
+        private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+
+        public static void TryEnableRoundedCorners(IntPtr hwnd)
+        {
+            if (hwnd == IntPtr.Zero) return;
+
+            try
+            {
+                int preference = DWMWCP_ROUND;
+                DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref preference, sizeof(int));
+            }
+            catch (DllNotFoundException)
+            {
+            }
+            catch (EntryPointNotFoundException)
+            {
+            }
+        }
     }
 
     public sealed class NotificationForm : Form
@@ -30,6 +53,12 @@ namespace PortableAudioSwitcher
                 cp.ExStyle |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
                 return cp;
             }
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            NativeMethods.TryEnableRoundedCorners(Handle);
         }
     }
 
@@ -76,7 +105,11 @@ namespace PortableAudioSwitcher
                 string message;
                 try
                 {
-                    if (deviceKind == AudioDeviceKind.Input)
+                    if (deviceKind == AudioDeviceKind.InputMuteToggle)
+                    {
+                        message = AudioSwitcher.ToggleInputMute();
+                    }
+                    else if (deviceKind == AudioDeviceKind.Input)
                     {
                         message = AudioSwitcher.SwitchInputToNext(AudioSwitcherSettings.ExcludedInputDeviceNamePatterns);
                     }
@@ -107,6 +140,11 @@ namespace PortableAudioSwitcher
 
         private string GetFailurePrefix()
         {
+            if (deviceKind == AudioDeviceKind.InputMuteToggle)
+            {
+                return "Mikrofon-Stummschaltung fehlgeschlagen: ";
+            }
+
             return deviceKind == AudioDeviceKind.Input
                 ? "Mikrofon-Wechsel fehlgeschlagen: "
                 : "Audioausgabe-Wechsel fehlgeschlagen: ";
@@ -150,6 +188,78 @@ namespace PortableAudioSwitcher
             return ListActiveDeviceNames(EDataFlow.eCapture);
         }
 
+        public static AudioDeviceInfo[] GetOutputDevices(string[] excludedDeviceNamePatterns)
+        {
+            return GetActiveDevices(EDataFlow.eRender, excludedDeviceNamePatterns);
+        }
+
+        public static AudioDeviceInfo[] GetInputDevices(string[] excludedDeviceNamePatterns)
+        {
+            return GetActiveDevices(EDataFlow.eCapture, excludedDeviceNamePatterns);
+        }
+
+        public static string SelectOutputDevice(string deviceId)
+        {
+            return SelectDevice(EDataFlow.eRender, deviceId, "Audioausgabe");
+        }
+
+        public static string SelectInputDevice(string deviceId)
+        {
+            return SelectDevice(EDataFlow.eCapture, deviceId, "Mikrofon");
+        }
+
+        public static string ToggleInputMute()
+        {
+            IMMDeviceEnumerator enumerator = null;
+            IMMDevice defaultDevice = null;
+            object endpointVolumeObject = null;
+            IAudioEndpointVolume endpointVolume = null;
+
+            try
+            {
+                enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+                try
+                {
+                    enumerator.GetDefaultAudioEndpoint(EDataFlow.eCapture, ERole.eConsole, out defaultDevice);
+                }
+                catch (COMException)
+                {
+                    throw new InvalidOperationException("Kein aktives Standard-Mikrofon gefunden.");
+                }
+
+                if (defaultDevice == null)
+                {
+                    throw new InvalidOperationException("Kein aktives Standard-Mikrofon gefunden.");
+                }
+
+                string name = GetFriendlyName(defaultDevice);
+                Guid endpointVolumeId = typeof(IAudioEndpointVolume).GUID;
+                defaultDevice.Activate(ref endpointVolumeId, CLSCTX_ALL, IntPtr.Zero, out endpointVolumeObject);
+                endpointVolume = (IAudioEndpointVolume)endpointVolumeObject;
+
+                bool isMuted;
+                ThrowIfFailed(endpointVolume.GetMute(out isMuted), "Mikrofon-Stummschaltung lesen");
+                bool newMuteState = !isMuted;
+                Guid eventContext = Guid.Empty;
+                ThrowIfFailed(endpointVolume.SetMute(newMuteState, ref eventContext), "Mikrofon-Stummschaltung setzen");
+
+                return newMuteState
+                    ? "Mikrofon-Status: Stummgeschaltet (" + name + ")"
+                    : "Mikrofon-Status: Aktiv (" + name + ")";
+            }
+            catch (COMException ex)
+            {
+                throw new InvalidOperationException(
+                    "COM-Fehler beim Umschalten der Mikrofon-Stummschaltung: HRESULT 0x" + ex.ErrorCode.ToString("X8") + " \u2013 " + ex.Message, ex);
+            }
+            finally
+            {
+                ReleaseComObject(endpointVolume ?? endpointVolumeObject);
+                ReleaseComObject(defaultDevice);
+                ReleaseComObject(enumerator);
+            }
+        }
+
         private static string SwitchToNext(
             EDataFlow dataFlow,
             string[] excludedDeviceNamePatterns,
@@ -160,7 +270,6 @@ namespace PortableAudioSwitcher
             IMMDeviceEnumerator enumerator = null;
             IMMDeviceCollection collection = null;
             IMMDevice defaultDevice = null;
-            IPolicyConfig policyConfig = null;
 
             try
             {
@@ -234,33 +343,196 @@ namespace PortableAudioSwitcher
                 int nextIndex = currentIndex < 0 ? 0 : (currentIndex + 1) % devices.Count;
                 AudioDevice next = devices[nextIndex];
 
-                policyConfig = (IPolicyConfig)(new CPolicyConfigClient());
-                try
-                {
-                    ThrowIfFailed(policyConfig.SetDefaultEndpoint(next.Id, ERole.eConsole), "eConsole");
-                    ThrowIfFailed(policyConfig.SetDefaultEndpoint(next.Id, ERole.eMultimedia), "eMultimedia");
-                    ThrowIfFailed(policyConfig.SetDefaultEndpoint(next.Id, ERole.eCommunications), "eCommunications");
-                }
-                catch (COMException ex)
-                {
-                    throw new InvalidOperationException(
-                        "COM-Fehler beim Setzen des Standard-Audiogeraets '" + next.Name + "': HRESULT 0x" + ex.ErrorCode.ToString("X8") + " \u2013 " + ex.Message, ex);
-                }
+                ApplyDefaultEndpoint(enumerator, dataFlow, next.Id, next.Name);
+                string statusSuffix = TryFormatEndpointStatus(enumerator, next.Id);
 
-                if (dataFlow == EDataFlow.eRender)
-                {
-                    TryUnmuteEndpoint(enumerator, next.Id);
-                }
-
-                return messagePrefix + ": " + next.Name;
+                return messagePrefix + ": " + next.Name + statusSuffix;
             }
             finally
             {
-                ReleaseComObject(policyConfig);
                 ReleaseComObject(defaultDevice);
                 ReleaseComObject(collection);
                 ReleaseComObject(enumerator);
             }
+        }
+
+        private static string SelectDevice(EDataFlow dataFlow, string deviceId, string messagePrefix)
+        {
+            if (String.IsNullOrWhiteSpace(deviceId))
+            {
+                throw new InvalidOperationException("Keine gueltige Geraete-ID angegeben.");
+            }
+
+            IMMDeviceEnumerator enumerator = null;
+            IMMDevice targetDevice = null;
+
+            try
+            {
+                enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+                try
+                {
+                    enumerator.GetDevice(deviceId, out targetDevice);
+                }
+                catch (COMException)
+                {
+                    throw new InvalidOperationException("Das ausgewaehlte Audiogeraet ist nicht mehr verfuegbar.");
+                }
+
+                if (targetDevice == null)
+                {
+                    throw new InvalidOperationException("Das ausgewaehlte Audiogeraet ist nicht mehr verfuegbar.");
+                }
+
+                string name = GetFriendlyName(targetDevice);
+                ApplyDefaultEndpoint(enumerator, dataFlow, deviceId, name);
+                string statusSuffix = TryFormatEndpointStatus(enumerator, deviceId);
+
+                return messagePrefix + ": " + name + statusSuffix;
+            }
+            finally
+            {
+                ReleaseComObject(targetDevice);
+                ReleaseComObject(enumerator);
+            }
+        }
+
+        private static void ApplyDefaultEndpoint(IMMDeviceEnumerator enumerator, EDataFlow dataFlow, string deviceId, string deviceName)
+        {
+            IPolicyConfig policyConfig = null;
+            try
+            {
+                policyConfig = (IPolicyConfig)(new CPolicyConfigClient());
+                ThrowIfFailed(policyConfig.SetDefaultEndpoint(deviceId, ERole.eConsole), "eConsole");
+                ThrowIfFailed(policyConfig.SetDefaultEndpoint(deviceId, ERole.eMultimedia), "eMultimedia");
+                if (AudioSwitcherSettings.SwitchCommunicationsRole)
+                {
+                    ThrowIfFailed(policyConfig.SetDefaultEndpoint(deviceId, ERole.eCommunications), "eCommunications");
+                }
+            }
+            catch (COMException ex)
+            {
+                throw new InvalidOperationException(
+                    "COM-Fehler beim Setzen des Standard-Audiogeraets '" + deviceName + "': HRESULT 0x" + ex.ErrorCode.ToString("X8") + " \u2013 " + ex.Message, ex);
+            }
+            finally
+            {
+                ReleaseComObject(policyConfig);
+            }
+
+            if (dataFlow == EDataFlow.eRender && AudioSwitcherSettings.UnmuteOnSwitch)
+            {
+                TryUnmuteEndpoint(enumerator, deviceId);
+            }
+        }
+
+        private static AudioDeviceInfo[] GetActiveDevices(EDataFlow dataFlow, string[] excludedDeviceNamePatterns)
+        {
+            IMMDeviceEnumerator enumerator = null;
+            IMMDeviceCollection collection = null;
+            IMMDevice defaultDevice = null;
+            List<AudioDeviceInfo> devices = new List<AudioDeviceInfo>();
+
+            try
+            {
+                enumerator = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+                enumerator.EnumAudioEndpoints(dataFlow, DEVICE_STATE_ACTIVE, out collection);
+
+                string defaultId = null;
+                try
+                {
+                    enumerator.GetDefaultAudioEndpoint(dataFlow, ERole.eConsole, out defaultDevice);
+                    if (defaultDevice != null)
+                    {
+                        defaultDevice.GetId(out defaultId);
+                    }
+                }
+                catch (COMException)
+                {
+                    defaultId = null;
+                }
+
+                uint count;
+                collection.GetCount(out count);
+
+                for (uint i = 0; i < count; i++)
+                {
+                    IMMDevice device = null;
+                    try
+                    {
+                        collection.Item(i, out device);
+                        string id;
+                        device.GetId(out id);
+                        string name = GetFriendlyName(device);
+                        if (!IsExcluded(name, excludedDeviceNamePatterns))
+                        {
+                            bool isDefault = defaultId != null && String.Equals(id, defaultId, StringComparison.OrdinalIgnoreCase);
+                            devices.Add(new AudioDeviceInfo(id, name, isDefault));
+                        }
+                    }
+                    finally
+                    {
+                        ReleaseComObject(device);
+                    }
+                }
+
+                devices.Sort(delegate (AudioDeviceInfo a, AudioDeviceInfo b)
+                {
+                    int nameCompare = StringComparer.OrdinalIgnoreCase.Compare(a.Name, b.Name);
+                    return nameCompare != 0 ? nameCompare : StringComparer.OrdinalIgnoreCase.Compare(a.Id, b.Id);
+                });
+
+                return devices.ToArray();
+            }
+            finally
+            {
+                ReleaseComObject(defaultDevice);
+                ReleaseComObject(collection);
+                ReleaseComObject(enumerator);
+            }
+        }
+
+        private static string TryFormatEndpointStatus(IMMDeviceEnumerator enumerator, string deviceId)
+        {
+            IMMDevice device = null;
+            object endpointVolumeObject = null;
+            IAudioEndpointVolume endpointVolume = null;
+
+            try
+            {
+                enumerator.GetDevice(deviceId, out device);
+
+                Guid endpointVolumeId = typeof(IAudioEndpointVolume).GUID;
+                device.Activate(ref endpointVolumeId, CLSCTX_ALL, IntPtr.Zero, out endpointVolumeObject);
+                endpointVolume = (IAudioEndpointVolume)endpointVolumeObject;
+
+                bool isMuted;
+                if (endpointVolume.GetMute(out isMuted) >= 0 && isMuted)
+                {
+                    return " (Stumm)";
+                }
+
+                float scalarVolume;
+                if (endpointVolume.GetMasterVolumeLevelScalar(out scalarVolume) >= 0)
+                {
+                    int percent = (int)Math.Round(scalarVolume * 100.0);
+                    if (percent < 0) percent = 0;
+                    if (percent > 100) percent = 100;
+                    return " (" + percent + " %)";
+                }
+            }
+            catch (COMException)
+            {
+            }
+            catch (InvalidCastException)
+            {
+            }
+            finally
+            {
+                ReleaseComObject(endpointVolume ?? endpointVolumeObject);
+                ReleaseComObject(device);
+            }
+
+            return String.Empty;
         }
 
         private static void TryUnmuteEndpoint(IMMDeviceEnumerator enumerator, string deviceId)
@@ -404,6 +676,20 @@ namespace PortableAudioSwitcher
         private static extern int PropVariantClear(ref PROPVARIANT pvar);
     }
 
+    public sealed class AudioDeviceInfo
+    {
+        public string Id { get; private set; }
+        public string Name { get; private set; }
+        public bool IsDefault { get; private set; }
+
+        public AudioDeviceInfo(string id, string name, bool isDefault)
+        {
+            Id = id;
+            Name = name;
+            IsDefault = isDefault;
+        }
+    }
+
     internal sealed class AudioDevice
     {
         public string Id { get; private set; }
@@ -419,12 +705,15 @@ namespace PortableAudioSwitcher
     {
         public static string[] ExcludedOutputDeviceNamePatterns = new string[0];
         public static string[] ExcludedInputDeviceNamePatterns = new string[0];
+        public static bool UnmuteOnSwitch = true;
+        public static bool SwitchCommunicationsRole = true;
     }
 
     public enum AudioDeviceKind
     {
         Output = 0,
-        Input = 1
+        Input = 1,
+        InputMuteToggle = 2
     }
 
     internal enum EDataFlow
