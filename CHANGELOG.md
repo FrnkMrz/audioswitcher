@@ -3,6 +3,11 @@
 Alle relevanten Aenderungen an **Audio Switcher fuer Windows 11** werden in dieser Datei dokumentiert.
 Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/) und [Semantic Versioning](https://semver.org/lang/de/).
 
+## [Unreleased]
+
+### Geaendert
+- Der portable Installer richtet den Windows-Autostart standardmaessig ein. Mit `-NoAutostart` laesst sich die Verknuepfung auslassen oder entfernen.
+
 ## [0.4.0] - 2026-11-30
 
 ### Hinzugefuegt

@@ -38,18 +38,18 @@ Recommended folder for permanent use:
 - `%LocalAppData%\Programs\AudioSwitcher`
 - alternatively `%UserProfile%\Tools\AudioSwitcher`
 
-Important: copy the folder to its final location first, then run `Install-Autostart.ps1`. The startup shortcut always points to that exact folder.
+The portable installer sets up startup by default. The shortcut always points to the final installation folder.
 
-Install automatically into the recommended target folder:
+Install into the recommended target folder and enable startup:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Portable.ps1
 ```
 
-Install and enable startup in one step:
+Skip startup during installation:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Portable.ps1 -InstallAutostart
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Portable.ps1 -NoAutostart
 ```
 
 An existing `config.json` in the target folder is preserved by default. Use `-ReplaceConfig` if you explicitly want to overwrite it.
@@ -187,11 +187,13 @@ Choose another hotkey in `config.json` or pass one through `-OutputHotkey`, `-In
 
 ## Startup
 
-Install the Windows startup shortcut:
+The portable installer enables startup by default. To create or restore the shortcut manually:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Autostart.ps1
 ```
+
+Use `-NoAutostart` during installation to skip or remove the shortcut.
 
 Remove it again:
 
