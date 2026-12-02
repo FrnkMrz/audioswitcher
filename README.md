@@ -26,18 +26,18 @@ Empfohlener Ablageort fuer den dauerhaften Einsatz:
 - `%LocalAppData%\Programs\AudioSwitcher`
 - alternativ `%UserProfile%\Tools\AudioSwitcher`
 
-Wichtig: Erst in den finalen Ordner kopieren und danach `Install-Autostart.ps1` ausfuehren. Die Autostart-Verknuepfung zeigt immer auf genau diesen Ordner.
+Der portable Installer richtet den Autostart standardmaessig ein. Die Verknuepfung zeigt immer auf den finalen Installationsordner.
 
-Automatisch in den empfohlenen Zielordner installieren:
+In den empfohlenen Zielordner installieren und Autostart einrichten:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Portable.ps1
 ```
 
-Direkt inklusive Autostart:
+Autostart bei der Installation auslassen:
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Portable.ps1 -InstallAutostart
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Portable.ps1 -NoAutostart
 ```
 
 Eine vorhandene `config.json` im Zielordner bleibt dabei standardmaessig erhalten. Mit `-ReplaceConfig` kann sie bewusst ersetzt werden.
@@ -50,11 +50,13 @@ Portable Installation wieder entfernen:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Uninstall-Portable.ps1
 ```
 
-Autostart einrichten:
+Der portable Installer richtet den Autostart standardmaessig ein. Zum manuellen Einrichten oder erneuten Anlegen der Verknuepfung:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Install-Autostart.ps1
 ```
+
+Mit `-NoAutostart` laesst sich die Verknuepfung bei der Installation auslassen oder entfernen.
 
 Autostart entfernen:
 

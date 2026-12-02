@@ -1,6 +1,8 @@
 param(
     [string]$DestinationPath = (Join-Path $env:LOCALAPPDATA "Programs\AudioSwitcher"),
+    # Kept for compatibility with existing install commands; startup is now the default.
     [switch]$InstallAutostart,
+    [switch]$NoAutostart,
     [switch]$ReplaceConfig
 )
 
@@ -152,7 +154,10 @@ else {
 
 Write-InstallState -RootPath $destinationRoot -ManagedPaths $managedRelativePaths
 
-if ($InstallAutostart) {
+if ($NoAutostart) {
+    & (Join-Path $destinationRoot "Uninstall-Autostart.ps1")
+}
+else {
     & (Join-Path $destinationRoot "Install-Autostart.ps1")
 }
 
@@ -170,6 +175,6 @@ else {
 }
 
 Write-Host "Starten: $(Join-Path $destinationRoot 'Start-AudioSwitcher.bat')"
-if (-not $InstallAutostart) {
-    Write-Host "Autostart optional einrichten mit: powershell.exe -NoProfile -ExecutionPolicy Bypass -File $(Join-Path $destinationRoot 'Install-Autostart.ps1')"
+if ($NoAutostart) {
+    Write-Host "Autostart wurde ausgelassen. Spaeter einrichten mit: powershell.exe -NoProfile -ExecutionPolicy Bypass -File $(Join-Path $destinationRoot 'Install-Autostart.ps1')"
 }
