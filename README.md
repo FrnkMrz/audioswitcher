@@ -139,7 +139,7 @@ Die Datei `config.json` steuert die Standardwerte:
   "ShowBalloonTip": false,
   "UnmuteOnSwitch": true,
   "SwitchCommunicationsRole": true,
-  "NotificationDurationMs": 1800,
+  "NotificationDurationMs": 3200,
   "NotificationPosition": "BottomRight",
   "ExcludedOutputDeviceNamePatterns": [],
   "ExcludedInputDeviceNamePatterns": []
@@ -155,7 +155,7 @@ Die Datei `config.json` steuert die Standardwerte:
 | `ShowBalloonTip` | `false` | Zusaetzliche Windows-Tray-Balloon-Benachrichtigung neben dem Overlay |
 | `UnmuteOnSwitch` | `true` | Ausgabegeraet nach dem Wechsel automatisch entstummen |
 | `SwitchCommunicationsRole` | `true` | Auch die Kommunikationsrolle (`eCommunications`, z. B. fuer Calls) mit umschalten |
-| `NotificationDurationMs` | `1800` | Anzeigedauer des Overlays in Millisekunden (Minimum: `500`) |
+| `NotificationDurationMs` | `3200` | Anzeigedauer des Overlays in Millisekunden (Minimum: `500`) |
 | `NotificationPosition` | `"BottomRight"` | Position: `BottomRight`, `BottomLeft`, `TopRight` oder `TopLeft` |
 | `ExcludedOutputDeviceNamePatterns` | `[]` | Wildcard-Ausschlussmuster fuer Ausgabegeraete |
 | `ExcludedInputDeviceNamePatterns` | `[]` | Wildcard-Ausschlussmuster fuer Mikrofone |

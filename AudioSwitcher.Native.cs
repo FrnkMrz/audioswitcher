@@ -532,7 +532,7 @@ namespace PortableAudioSwitcher
                 ReleaseComObject(device);
             }
 
-            return String.Empty;
+            return " (Pegel nicht verf\u00fcgbar)";
         }
 
         private static void TryUnmuteEndpoint(IMMDeviceEnumerator enumerator, string deviceId)

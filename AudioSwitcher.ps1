@@ -64,7 +64,7 @@ function Get-AudioSwitcherConfig {
         ShowBalloonTip = $false
         UnmuteOnSwitch = $true
         SwitchCommunicationsRole = $true
-        NotificationDurationMs = 1800
+        NotificationDurationMs = 3200
         NotificationPosition = "BottomRight"
         ExcludedOutputDeviceNamePatterns = @()
         ExcludedInputDeviceNamePatterns = @()
@@ -333,33 +333,6 @@ function New-AudioSwitcherTrayIcon {
 function Show-SwitchNotification {
     param([string]$Message)
 
-    if ($script:notificationTimer) {
-        $script:notificationTimer.Stop()
-        $script:notificationTimer.Dispose()
-        $script:notificationTimer = $null
-    }
-
-    if ($script:notificationForm) {
-        $script:notificationForm.Close()
-        $script:notificationForm.Dispose()
-        $script:notificationForm = $null
-    }
-
-    if (-not $script:notificationTitleFont) {
-        $script:notificationTitleFont = [System.Drawing.Font]::new("Segoe UI", 9, [System.Drawing.FontStyle]::Regular)
-    }
-    if (-not $script:notificationMessageFont) {
-        $script:notificationMessageFont = [System.Drawing.Font]::new("Segoe UI", 12, [System.Drawing.FontStyle]::Bold)
-    }
-
-    $form = [PortableAudioSwitcher.NotificationForm]::new()
-    $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
-    $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
-    $form.ShowInTaskbar = $false
-    $form.TopMost = $true
-    $form.BackColor = [System.Drawing.Color]::FromArgb(32, 36, 42)
-    $form.Opacity = 0.95
-
     $title = "Aktuelle Audioausgabe"
     $displayMessage = $Message
     if ($Message -match '^Mikrofon:\s*(.+)$') {
@@ -390,76 +363,70 @@ function Show-SwitchNotification {
         $displayMessage = $Matches[1]
     }
 
-    $titleLabel = [System.Windows.Forms.Label]::new()
-    $titleLabel.Text = $title
-    $titleLabel.ForeColor = [System.Drawing.Color]::FromArgb(180, 190, 205)
-    $titleLabel.Font = $script:notificationTitleFont
-    # AutoSize muss deaktiviert sein, damit wir eine feste Breite vergeben koennen.
-    # Nur mit fester Breite koennen lange Texte sauber abgeschnitten/ellipsiert dargestellt werden.
-    $titleLabel.AutoSize = $false
+    if (-not $script:notificationForm) {
+        $script:notificationTitleFont = [System.Drawing.Font]::new("Segoe UI", 10, [System.Drawing.FontStyle]::Regular)
+        $script:notificationMessageFont = [System.Drawing.Font]::new("Segoe UI", 14, [System.Drawing.FontStyle]::Bold)
 
-    $messageLabel = [System.Windows.Forms.Label]::new()
-    $messageLabel.Text = $displayMessage
-    $messageLabel.ForeColor = [System.Drawing.Color]::White
-    $messageLabel.Font = $script:notificationMessageFont
-    # AutoSize muss ebenfalls deaktiviert sein, damit die explizit gesetzte Breite wirksam ist.
-    $messageLabel.AutoSize = $false
-    # AutoEllipsis greift nur dann sichtbar, wenn das Label eine feste (begrenzte) Breite hat.
-    $messageLabel.AutoEllipsis = $true
+        $form = [PortableAudioSwitcher.NotificationForm]::new()
+        $form.FormBorderStyle = [System.Windows.Forms.FormBorderStyle]::None
+        $form.StartPosition = [System.Windows.Forms.FormStartPosition]::Manual
+        $form.ShowInTaskbar = $false
+        $form.TopMost = $true
+        $form.BackColor = [System.Drawing.Color]::FromArgb(32, 36, 42)
 
-    # Die Formgroesse wird dynamisch berechnet.
-    # SetHighDpiMode(PerMonitorV2) ist bereits vor dem Erstellen der Form aktiv,
-    # damit die Pixelmasse auf skalierten Displays korrekt bleiben.
+        $titleLabel = [System.Windows.Forms.Label]::new()
+        $titleLabel.ForeColor = [System.Drawing.Color]::FromArgb(180, 190, 205)
+        $titleLabel.Font = $script:notificationTitleFont
+        $titleLabel.UseMnemonic = $false
+        $titleLabel.AutoSize = $true
 
-    # Diese Abstaende definieren den Innenabstand und den vertikalen Aufbau der Notification.
+        $messageLabel = [System.Windows.Forms.Label]::new()
+        $messageLabel.ForeColor = [System.Drawing.Color]::White
+        $messageLabel.Font = $script:notificationMessageFont
+        $messageLabel.UseMnemonic = $false
+        $messageLabel.AutoSize = $true
+
+        $form.Controls.Add($titleLabel)
+        $form.Controls.Add($messageLabel)
+
+        $timer = [System.Windows.Forms.Timer]::new()
+        $timer.add_Tick({
+            $script:notificationTimer.Stop()
+            $script:notificationForm.Hide()
+        })
+
+        $script:notificationForm = $form
+        $script:notificationTimer = $timer
+    }
+
+    $form = $script:notificationForm
+    $titleLabel = $form.Controls[0]
+    $messageLabel = $form.Controls[1]
+    $timer = $script:notificationTimer
+    $timer.Stop()
+
+    $workingArea = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $marginX = 24
+    $marginY = 32
     $sideMargin = 18
     $topMargin = 12
     $labelGap = 4
     $bottomMargin = 12
 
-    # Wir messen die benoetigte Textgroesse fuer beide Labels anhand ihrer Schriftarten.
-    # Diese Werte sind die Grundlage fuer eine dynamische Groesse der Notification.
-    $titleSize = [System.Windows.Forms.TextRenderer]::MeasureText($title, $titleLabel.Font)
-    $messageSize = [System.Windows.Forms.TextRenderer]::MeasureText($displayMessage, $messageLabel.Font)
+    $maxWidth = [Math]::Min(600, $workingArea.Width - 2 * $marginX)
+    $maxLabelSize = [System.Drawing.Size]::new($maxWidth - 2 * $sideMargin, 0)
+    $titleLabel.MaximumSize = $maxLabelSize
+    $messageLabel.MaximumSize = $maxLabelSize
+    $titleLabel.Text = $title
+    $messageLabel.Text = $displayMessage
 
-    # Die Breite orientiert sich am laengeren Text (Titel oder Nachricht)
-    # plus horizontalem Innenabstand auf beiden Seiten.
-    $formWidth = [Math]::Max($titleSize.Width, $messageSize.Width) + $sideMargin * 2 + 4
-
-    # Mindestbreite verhindert ein zu schmales, unruhiges Layout bei kurzen Texten.
-    $formWidth = [Math]::Max($formWidth, 280)
-
-    # Obergrenze: Die Form darf maximal 600 Pixel breit werden.
-    $formWidth = [Math]::Min($formWidth, 600)
-
-    # Innenbreite der Labels: gesamte Formbreite minus Seitenabstand links und rechts.
-    # Diese exakte Breite wird gleich per Size-Objekt auf beide Labels gesetzt.
-    $labelWidth = $formWidth - ($sideMargin * 2)
-
-    # Vertikale Position des zweiten Labels direkt unter dem Titel mit definiertem Abstand.
-    $messageLabelTop = $topMargin + $titleSize.Height + $labelGap
-
-    # Beide Labels erhalten eine feste Groesse (Breite = labelWidth),
-    # damit AutoEllipsis bei langen Texten zuverlässig greift.
-    $titleLabel.Size = [System.Drawing.Size]::new($labelWidth, $titleSize.Height)
-    $messageLabel.Size = [System.Drawing.Size]::new($labelWidth, $messageSize.Height)
-
-    # Die Formhoehe ergibt sich aus oberem Rand + beide Labelhoehen + Zwischenabstand + unterem Rand.
-    $formHeight = $messageLabelTop + $messageSize.Height + $bottomMargin
-
-    # Positionierung der Labels innerhalb der Form anhand der zuvor berechneten Abstaende.
+    # Let each label use the space its own renderer needs, including wrapped lines.
     $titleLabel.Location = [System.Drawing.Point]::new($sideMargin, $topMargin)
-    $messageLabel.Location = [System.Drawing.Point]::new($sideMargin, $messageLabelTop)
+    $messageLabel.Location = [System.Drawing.Point]::new($sideMargin, $titleLabel.Bottom + $labelGap)
+    $contentWidth = [Math]::Max($titleLabel.Width, $messageLabel.Width) + 2 * $sideMargin
+    $formWidth = [Math]::Min($maxWidth, [Math]::Max(280, $contentWidth))
+    $form.ClientSize = [System.Drawing.Size]::new($formWidth, $messageLabel.Bottom + $bottomMargin)
 
-    # ClientSize setzt exakt die nutzbare Innenflaeche der Notification.
-    $form.ClientSize = [System.Drawing.Size]::new($formWidth, $formHeight)
-
-    $form.Controls.Add($titleLabel)
-    $form.Controls.Add($messageLabel)
-
-    $workingArea = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
-    $marginX = 24
-    $marginY = 32
     switch ($script:config.NotificationPosition) {
         "BottomLeft" {
             $form.Location = [System.Drawing.Point]::new($workingArea.Left + $marginX, $workingArea.Bottom - $form.Height - $marginY)
@@ -475,26 +442,9 @@ function Show-SwitchNotification {
         }
     }
 
-    $timer = [System.Windows.Forms.Timer]::new()
     $timer.Interval = [Math]::Max(500, [int]$script:config.NotificationDurationMs)
-    $timer.add_Tick({
-        if ($script:notificationTimer) {
-            $script:notificationTimer.Stop()
-            $script:notificationTimer.Dispose()
-            $script:notificationTimer = $null
-        }
-
-        if ($script:notificationForm) {
-            $script:notificationForm.Close()
-            $script:notificationForm.Dispose()
-            $script:notificationForm = $null
-        }
-    })
-
-    $script:notificationForm = $form
-    $script:notificationTimer = $timer
-
     $form.Show()
+    $form.Refresh()
     $timer.Start()
 }
 
