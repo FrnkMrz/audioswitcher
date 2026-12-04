@@ -117,7 +117,7 @@ Default settings are stored in `config.json`:
   "ShowBalloonTip": false,
   "UnmuteOnSwitch": true,
   "SwitchCommunicationsRole": true,
-  "NotificationDurationMs": 1800,
+  "NotificationDurationMs": 3200,
   "NotificationPosition": "BottomRight",
   "ExcludedOutputDeviceNamePatterns": [],
   "ExcludedInputDeviceNamePatterns": []
@@ -133,7 +133,7 @@ Default settings are stored in `config.json`:
 | `ShowBalloonTip` | `false` | Show additional Windows tray balloon notifications alongside the overlay |
 | `UnmuteOnSwitch` | `true` | Automatically unmute the output device when switching |
 | `SwitchCommunicationsRole` | `true` | Also switch the Windows communications role (`eCommunications`, e.g. for calls) |
-| `NotificationDurationMs` | `1800` | On-screen overlay duration in milliseconds (minimum: `500`) |
+| `NotificationDurationMs` | `3200` | On-screen overlay duration in milliseconds (minimum: `500`) |
 | `NotificationPosition` | `"BottomRight"` | Overlay corner: `BottomRight`, `BottomLeft`, `TopRight`, or `TopLeft` |
 | `ExcludedOutputDeviceNamePatterns` | `[]` | Wildcard exclusion patterns for output devices |
 | `ExcludedInputDeviceNamePatterns` | `[]` | Wildcard exclusion patterns for microphones |
