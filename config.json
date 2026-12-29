@@ -6,7 +6,7 @@
   "ShowBalloonTip": false,
   "UnmuteOnSwitch": true,
   "SwitchCommunicationsRole": true,
-  "NotificationDurationMs": 1800,
+  "NotificationDurationMs": 3200,
   "NotificationPosition": "BottomRight",
   "ExcludedOutputDeviceNamePatterns": [],
   "ExcludedInputDeviceNamePatterns": []

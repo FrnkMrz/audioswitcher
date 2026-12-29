@@ -6,6 +6,7 @@ Das Format orientiert sich an [Keep a Changelog](https://keepachangelog.com/de/1
 ## [Unreleased]
 
 ### Geaendert
+- Das Benachrichtigungs-Overlay bleibt 3,2 Sekunden sichtbar. Es zeigt beim ersten Wechsel sofort den Geraetenamen, umbricht lange Namen und aktualisiert dasselbe Fenster bei schnellen Wechseln.
 - Der portable Installer richtet den Windows-Autostart standardmaessig ein. Mit `-NoAutostart` laesst sich die Verknuepfung auslassen oder entfernen.
 
 ## [0.4.0] - 2026-11-30
